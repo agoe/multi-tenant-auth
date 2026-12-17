@@ -284,12 +284,16 @@ function Invitation() {
     );
   } else if (details.accountExists) {
     body = (
-      <SignInForm
-        onSignIn={async (email, password) => {
-          await auth.signIn(email, password);
-          await router.invalidate();
-        }}
-      />
+      <>
+        <p>An account for {details.email} already exists. Sign in to accept the invitation.</p>
+        <SignInForm
+          email={details.email}
+          onSignIn={async (email, password) => {
+            await auth.signIn(email, password);
+            await router.invalidate();
+          }}
+        />
+      </>
     );
   } else {
     body = <InvitationSignUp invitationId={invitationId} email={details.email} onSignedUp={accept} />;

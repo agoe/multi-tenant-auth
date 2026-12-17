@@ -7,7 +7,14 @@ import { ApiError, type Organization, type PlatformRole } from "@saas/api-client
  */
 
 /** The sign-in form each app shows for the shared session. */
-export function SignInForm({ onSignIn }: { onSignIn: (email: string, password: string) => Promise<void> }) {
+/** email: a fixed address (an invitation's); the field is then read-only and not autofilled. */
+export function SignInForm({
+  onSignIn,
+  email,
+}: {
+  onSignIn: (email: string, password: string) => Promise<void>;
+  email?: string;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -34,7 +41,12 @@ export function SignInForm({ onSignIn }: { onSignIn: (email: string, password: s
       <h2>Sign in</h2>
       <form onSubmit={submit}>
         <label>
-          Email <input name="email" type="email" autoComplete="username" required />
+          Email{" "}
+          {email === undefined ? (
+            <input name="email" type="email" autoComplete="username" required />
+          ) : (
+            <input name="email" type="email" autoComplete="off" value={email} readOnly required />
+          )}
         </label>
         <label>
           Password <input name="password" type="password" autoComplete="current-password" required />

@@ -72,7 +72,9 @@ export async function signOut(page: Page) {
  * same one. On 429 this waits out the window and submits again, so the rate limit stays on.
  */
 export async function signIn(page: Page, email: string, password: string): Promise<number> {
-  await page.getByLabel("Email").fill(email);
+  const emailField = page.getByLabel("Email");
+  if (await emailField.isEditable()) await emailField.fill(email);
+  else await expect(emailField).toHaveValue(email);
   await page.getByLabel("Password").fill(password);
   const submit = async () => {
     const response = page.waitForResponse((r) => r.url().endsWith("/api/auth/sign-in/email"));

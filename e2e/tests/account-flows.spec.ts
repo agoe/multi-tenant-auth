@@ -64,6 +64,26 @@ test("the owner invites a member from the members page; the member joins and can
   await expect(page.getByRole("heading", { name: "No access" })).toBeVisible();
 });
 
+test("an invitation for an existing account asks to sign in with the invited address", async ({ page }) => {
+  await page.goto(ACCOUNT);
+  expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
+  await page.getByRole("button", { name: tenant, exact: true }).click();
+  await page.getByLabel("Email").fill(SEED.owner);
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  await expect(page.getByText("Invitation sent.")).toBeVisible();
+  await signOut(page);
+
+  await page.goto(await mailLink(SEED.owner, `Invitation to ${tenant}`));
+  await expect(page.getByText(`An account for ${SEED.owner} already exists.`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create account and join" })).toHaveCount(0);
+  const email = page.getByLabel("Email");
+  await expect(email).toHaveValue(SEED.owner);
+  await expect(email).not.toBeEditable();
+  expect(await signIn(page, SEED.owner, SEED.password)).toBe(200);
+  await page.getByRole("button", { name: "Accept invitation" }).click();
+  await expect(page.getByText(`You joined ${tenant}`)).toBeVisible();
+});
+
 test("signing out in the demo app also signs out of the account app", async ({ page }) => {
   await page.goto(DEMO);
   expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
