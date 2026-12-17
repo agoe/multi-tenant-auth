@@ -46,9 +46,14 @@ test("the owner invites a member from the members page; the member joins and can
   await page.getByRole("button", { name: "Send invitation" }).click();
   await expect(page.getByText("Invitation sent.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Pending invitations" })).toContainText(memberEmail);
-  await signOut(page);
 
-  await acceptAsNewUser(page, await mailLink(memberEmail, `Invitation to ${tenant}`), PASSWORD);
+  // The link opened while the owner is still signed in: signing out stays on the invitation and
+  // offers joining.
+  await page.goto(await mailLink(memberEmail, `Invitation to ${tenant}`));
+  await expect(page.getByRole("alert")).toContainText(`but this invitation is for ${memberEmail}`);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Create account and join" })).toBeVisible();
+  await acceptAsNewUser(page, page.url(), PASSWORD);
   await page.goto(`${DEMO}/o/${slug}`);
   await expect(signedInAs(page, memberEmail)).toBeVisible();
   await page.getByRole("button", { name: "Ping" }).click();

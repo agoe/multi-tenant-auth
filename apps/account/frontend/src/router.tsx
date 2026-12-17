@@ -67,7 +67,8 @@ function useAction(action: (form: FormData) => Promise<string | void>) {
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 
-function UserBar({ session }: { session: Session }) {
+/** stay: sign out without leaving the page (the invitation page then offers joining). */
+function UserBar({ session, stay = false }: { session: Session; stay?: boolean }) {
   const router = useRouter();
   const navigate = useNavigate();
   return (
@@ -77,7 +78,7 @@ function UserBar({ session }: { session: Session }) {
         type="button"
         onClick={async () => {
           await auth.signOut().catch(() => undefined);
-          await navigate({ to: "/" });
+          if (!stay) await navigate({ to: "/" });
           await router.invalidate();
         }}
       >
@@ -277,7 +278,7 @@ function Invitation() {
   } else if (session) {
     body = (
       <p role="alert">
-        You are signed in as {session.user.email}, but this invitation is for {details.email}. Sign out and sign in with the
+        You are signed in as {session.user.email}, but this invitation is for {details.email}. Sign out to continue with the
         invited address.
       </p>
     );
@@ -300,7 +301,7 @@ function Invitation() {
       <p>
         For {details.email}, as {details.role}. Valid until {new Date(details.expiresAt).toLocaleString()}.
       </p>
-      {session && <UserBar session={session} />}
+      {session && <UserBar session={session} stay />}
       {body}
       {error && <p role="alert">{error}</p>}
     </section>
