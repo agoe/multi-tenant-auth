@@ -2,7 +2,7 @@
 
 All pending. Use JUnit/Spring integration tests and auth service tests (Vitest or node:test) against real PostgreSQL, Playwright and axe.
 
-**Test database (owner decision 2026-12-17):** no Testcontainers, no Docker. The test harness creates a throwaway database on the local PostgreSQL install per run (for example `saas_test_<run id>`), applies the same setup script, Flyway and Better Auth CLI migrations, runs the tests with the runtime roles, and drops the database afterwards (also cleaning up leftovers from aborted runs by prefix). The harness only ever drops databases with the test prefix, never the development database. CI needs a PostgreSQL service of the same major version. Spring and auth-service tests share the run's database. Record commands and actual outcomes in PROJECT-STATUS.
+**Test database (owner decision 2026-12-17):** no Testcontainers, no Docker. The test harness creates a throwaway database on the local PostgreSQL install per run (for example `saas_test_<run id>`), applies the same setup script and Better Auth CLI migration (the Spring tests run the Hibernate schema-update step themselves), runs the tests with the runtime roles, and drops the database afterwards (also cleaning up leftovers from aborted runs by prefix). The harness only ever drops databases with the test prefix, never the development database. CI needs a PostgreSQL service of the same major version. Spring and auth-service tests share the run's database. Record commands and actual outcomes in PROJECT-STATUS.
 
 ## Foundation (P0)
 - [ ] Clean reproducible build and startup from an empty checkout; restart and re-running migrations preserve data.

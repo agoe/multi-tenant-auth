@@ -39,7 +39,7 @@ The owner's server-rendered, Spring-first UI starter: Kotlin 2.5, Spring Boot 4.
 ## Not adopted
 - Thymeleaf fragments, Alpine.js and the `data-msui-*` attribute conventions.
 - Native Spring form CSRF token (the SPA uses Spring Security's SPA CSRF support).
-- No Flyway with idempotent seeding: this project keeps Flyway because migrations must be non-destructive and role-separated.
+- No Flyway with idempotent seeding: this project also starts without Flyway (Hibernate `ddl-auto=update`, owner decision 2026-12-17) but keeps schema changes non-destructive and role-separated.
 
 ## Shared conventions
 Business IDs are 24-hex ObjectId strings in both projects (owner decision 2026-12-17).

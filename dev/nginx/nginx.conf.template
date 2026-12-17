@@ -1,0 +1,65 @@
+# Local TLS front door, the only public listener (rendered by scripts/dev-start.sh).
+# Placeholders: @DEV_DIR@ @PUBLIC_HOST@ @PUBLIC_PORT@ @APP_PORT@ @VITE_PORT@
+worker_processes 1;
+pid @DEV_DIR@/nginx.pid;
+error_log @DEV_DIR@/logs/nginx-error.log warn;
+daemon off;
+
+events {
+  worker_connections 256;
+}
+
+http {
+  access_log off;  # no cookies or tokens in logs
+  client_body_temp_path @DEV_DIR@/nginx-tmp/body;
+  proxy_temp_path @DEV_DIR@/nginx-tmp/proxy;
+  fastcgi_temp_path @DEV_DIR@/nginx-tmp/fastcgi;
+  uwsgi_temp_path @DEV_DIR@/nginx-tmp/uwsgi;
+  scgi_temp_path @DEV_DIR@/nginx-tmp/scgi;
+  server_tokens off;
+  client_max_body_size 1m;
+
+  map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ""      close;
+  }
+
+  server {
+    listen 127.0.0.1:@PUBLIC_PORT@ ssl;
+    server_name @PUBLIC_HOST@;
+
+    ssl_certificate     @DEV_DIR@/tls/cert.pem;
+    ssl_certificate_key @DEV_DIR@/tls/key.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # nginx is the only trusted proxy: it overwrites the forwarding headers (SPRING-SECURITY).
+    proxy_set_header Host              $host;
+    proxy_set_header X-Forwarded-For   $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Host  $host:$server_port;
+    proxy_set_header X-Forwarded-Port  $server_port;
+    proxy_set_header X-Real-IP         "";
+    proxy_set_header Forwarded         "";
+
+    # Actuator stays private (127.0.0.1 only); the SPA gets readiness only.
+    location = /api/health {
+      proxy_pass http://127.0.0.1:@APP_PORT@/actuator/health/readiness;
+    }
+    location /actuator/ {
+      return 404;
+    }
+    location /api/ {
+      proxy_pass http://127.0.0.1:@APP_PORT@;
+    }
+
+    # Development: everything else, HMR included, goes to the Vite dev server.
+    location / {
+      proxy_pass http://127.0.0.1:@VITE_PORT@;
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection $connection_upgrade;
+    }
+  }
+}

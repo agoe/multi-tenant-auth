@@ -3,7 +3,7 @@
 Shared `app` schema with a mandatory `organization_id` on every tenant-owned row. The `auth` schema is owned exclusively by Better Auth; there are no foreign keys across schemas. Spring stores Better Auth user and organization IDs as plain text references.
 
 ## Schema management
-Flyway migrations in `app`, run by the app migration role as a separate step (or at startup with `spring.flyway` using the migration role's credentials only in development). JPA `ddl-auto=validate`, never `create` or `update`.
+Owner decision 2026-12-17: plain Hibernate schema maintenance for the start, no Flyway. `scripts/db-migrate.sh app` runs Spring once with profile `schema-update`: the app migration role, `ddl-auto=update`, no web server. It only adds missing tables and columns; it never drops, and it does not rename or change column types (those need manual SQL until Flyway is introduced). The runtime uses the app runtime role with `ddl-auto=validate`, so a missing schema step fails startup. Never `create` or `create-drop` against a persistent database.
 
 ## IDs
 Application-assigned, immutable 24-hex ObjectId strings, the same convention as modern-spring-ui (owner decision 2026-12-17). Stored as `char(24)` with a check constraint `~ '^[0-9a-f]{24}$'`; validated in API path and body parameters. IDs are opaque and never treated as authorization. Better Auth's own user and organization IDs keep Better Auth's format and are stored as `text`.
