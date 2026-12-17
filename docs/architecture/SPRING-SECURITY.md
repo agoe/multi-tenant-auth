@@ -1,0 +1,49 @@
+# Spring Security integration
+
+The browser talks same-origin HTTPS to Nginx; Nginx proxies everything to Spring. Session cookies are HttpOnly, Secure and set by Better Auth (`__Secure-` prefix under HTTPS). Spring is the only caller of the auth service.
+
+## Auth gateway
+Spring forwards an explicit allowlist of `(method, path)` pairs under `/api/auth/*` to a fixed upstream URL, for example sign-up, sign-in, sign-out, get-session, verify-email, request and reset password, and the organization and invitation endpoints the SPA needs. Everything else is 404. `/internal/*` is never forwarded.
+- Bounded body size, connect and read timeouts, no redirect following.
+- Preserve status codes and every `Set-Cookie` header; forward the `Cookie` and `Origin` headers unchanged.
+- Never log cookies, bodies or Authorization headers.
+
+## Forwarding header policy
+The r1 rule "do not trust browser-supplied forwarding headers" left Better Auth without a client IP for rate limiting and without a defined Origin. r2 fixes it:
+1. Nginx is the only trusted proxy. It overwrites `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` with its own values.
+2. Spring uses `server.forward-headers-strategy=native` and trusts only Nginx's address.
+3. On every upstream call Spring removes all inbound `X-Forwarded-*`, `Forwarded` and `X-Real-IP` headers, then sets `X-Real-IP` to the resolved client address. Better Auth reads only that header.
+4. `Origin` is passed through; Better Auth checks it against `trustedOrigins`.
+
+## CSRF
+Spring Security's SPA CSRF support (`csrf { spa() }`, Spring Security 7) protects all state-changing requests, including forwarded auth routes such as sign-in. The SPA reads the token from the CSRF cookie and sends the header. No blanket exemptions. Better Auth's own origin check stays enabled as a second layer.
+
+## Request lifecycle (business endpoints)
+1. Route `/api/organizations/{orgId}/...` declares the required permission, for example `customer:update`.
+2. A filter or `AuthorizationManager` calls `POST /internal/authorize` with the forwarded cookie, the service token, `orgId` and the permission. Spring MVC, blocking `RestClient`, no caching of positive or negative results.
+3. Map the result: no session → 401; `not_member` or `missing_permission` → 403; timeout, connection failure or 5xx → 503; malformed response → 503 and alert. Fail closed in every unhandled case.
+4. On success, build a request-scoped `TenantPrincipal(userId, organizationId, permissions)` where `organizationId` comes from the route that was authorized, never from the body or the session's active organization.
+5. Services and repositories enforce resource ownership; a resource from another tenant is 404 (see [Multi-tenancy](MULTI-TENANCY.md)).
+
+```kotlin
+data class TenantPrincipal(val userId: String, val organizationId: String)
+```
+Do not propagate the security context to async tasks without explicit design. No independent Spring login session.
+
+## Status policy
+| Situation | Status |
+|---|---|
+| No or expired session | 401; the SPA redirects to sign-in with a same-origin return path |
+| Authenticated, not a member of `orgId` | 403 |
+| Member without the permission | 403 |
+| Resource missing or owned by another organization | 404 (nested client routes fall back to the valid ancestor prefix) |
+| Stale `version` on update or delete | 409, edits preserved on the client |
+| Validation failure | 422 with errors keyed by field name |
+| Auth service unreachable or erroring | 503 |
+The SPA renders themed 403, 404 and 503 states. Spring serves `index.html` for client routes under `/o/**` and other non-API paths.
+
+## Performance
+Each protected request costs one internal HTTP call plus Better Auth's database queries. Measure p50/p95 in P1 and record it. Caching is deferred; if ever added it must have a short bound and documented revocation semantics.
+
+## Tests
+Login/logout through the gateway, cookie forwarding with multiple `Set-Cookie`, CSRF missing or wrong, disallowed auth routes, `/internal/*` unreachable from outside, spoofed `X-Forwarded-For` and `X-Real-IP`, untrusted Origin, expired session, membership and role revocation on the next request, two tabs in different organizations, auth outage, forged `orgId`. JWT is deferred.

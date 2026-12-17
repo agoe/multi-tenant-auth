@@ -1,0 +1,30 @@
+# Deployment and security
+
+## Local development
+- **PostgreSQL:** an existing local installation, not Docker (owner decision 2026-12-17). A versioned setup script (`psql`, run as a local superuser once) creates the database, the `auth` and `app` schemas and the four roles below. It is idempotent and never drops anything. The PostgreSQL major version is pinned in documentation and checked by the script.
+- **Other services** run as local processes: nginx with local TLS certificates (only listener on 443), Spring (`./gradlew bootRun`), the auth service (`node`), the Vite dev server and a mail sink (for example the Mailpit binary). Auth service, Spring and mail sink bind to `127.0.0.1` only.
+- A start script launches the processes in order with health checks. Containers are not required for development; production packaging is decided later.
+
+## Production topology
+nginx (only public listener, TLS), app (Spring + static Vite assets), auth (private Node), PostgreSQL (private). Private services are not reachable from outside; egress restricted to what each needs.
+
+## Database roles
+| Role | Rights |
+|---|---|
+| `auth_migrator` | Owns schema `auth`; DDL. Used only by the Better Auth CLI. |
+| `auth_runtime` | DML on `auth` tables. Used by the auth service. |
+| `app_migrator` | Owns schema `app`; DDL. Used only by Flyway. |
+| `app_runtime` | DML on `app` tables. Used by Spring. No rights on `auth`. |
+Neither runtime role can run DDL or read the other schema. Startup never drops or recreates tables.
+
+## Secrets
+Secrets outside Git, mounted as files: `BETTER_AUTH_SECRET`, the internal service token, database passwords. Each service validates its configuration at startup and refuses to start on missing values.
+
+## Hardening
+Non-root service users, read-only filesystems where feasible, resource limits, health and readiness checks. Strict CSP without `unsafe-eval` or `unsafe-inline` scripts; test inline styles and any UI plugin. Self-host assets and fonts. Secure headers (HSTS, frame-ancestors, referrer policy). CSRF and origin checks as in [Spring Security](SPRING-SECURITY.md). Rate limits on login, registration, password reset and invitations, keyed by the trusted client IP. No credentials, cookies or tokens in logs.
+
+## Supply chain
+Pinned Gradle with dependency locks and wrapper integrity (artifact checksum verification skipped, following modern-spring-ui ADR 0026) and pnpm dependencies; frozen lockfiles; pnpm install scripts disabled except where reviewed. Dependency and container scans, SBOM. Compare runtime and build dependencies separately; record scanner versions and findings, never claims of zero risk.
+
+## Operations
+Backups with a tested restore, migrations as explicit steps, readiness gating. No production rollout until security review and operational readiness.

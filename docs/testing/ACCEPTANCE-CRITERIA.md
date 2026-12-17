@@ -1,0 +1,44 @@
+# Acceptance criteria
+
+All pending. Use JUnit/Spring integration tests and auth service tests (Vitest or node:test) against real PostgreSQL, Playwright and axe.
+
+**Test database (owner decision 2026-12-17):** no Testcontainers, no Docker. The test harness creates a throwaway database on the local PostgreSQL install per run (for example `saas_test_<run id>`), applies the same setup script, Flyway and Better Auth CLI migrations, runs the tests with the runtime roles, and drops the database afterwards (also cleaning up leftovers from aborted runs by prefix). The harness only ever drops databases with the test prefix, never the development database. CI needs a PostgreSQL service of the same major version. Spring and auth-service tests share the run's database. Record commands and actual outcomes in PROJECT-STATUS.
+
+## Foundation (P0)
+- [ ] Clean reproducible build and startup from an empty checkout; restart and re-running migrations preserve data.
+- [ ] Runtime database roles cannot run DDL or read the other service's schema.
+
+## Authentication and gateway (P1, P3)
+- [ ] Register, verify email, login, logout, session expiry and password reset using the mail sink.
+- [ ] Spring rejects forged or expired sessions, missing CSRF tokens, disallowed auth routes and untrusted origins.
+- [ ] `/internal/*` is unreachable from the browser and rejects calls without the service token.
+- [ ] Spoofed `X-Forwarded-For` or `X-Real-IP` from the browser does not change the IP Better Auth rate-limits on.
+- [ ] Auth outage returns 503 and fails closed; no credentials, cookies or tokens in logs.
+- [ ] `/internal/permissions` matches `/internal/authorize` for every vocabulary pair; hidden actions are still denied when called directly.
+- [ ] Per-request authorization latency p50/p95 recorded.
+
+## Organizations and roles (P2)
+- [ ] Two organizations; the same user belongs to both with different roles.
+- [ ] Permission is evaluated for the organization in the URL, not the session's active organization; authorizing does not change the active organization.
+- [ ] Non-member gets 403, not 401.
+- [ ] Invite, accept; reject expired, reused or wrong-identity invitations; unverified email cannot accept.
+- [ ] Create, edit, assign and revoke custom roles; deny unauthorized role management and privilege escalation in both create and update; last owner protected; pre-defined roles cannot be deleted.
+- [ ] Membership and role revocation take effect on the next request.
+
+## Tenant data (P4)
+- [ ] Cross-tenant read/write/delete/list/search/count and nested-reference attacks denied (404), also at the database level via composite keys.
+- [ ] Deep links with foreign or unknown ancestor IDs fall back to the valid prefix and leak nothing.
+- [ ] Body-supplied `organizationId` that differs from the route is rejected.
+- [ ] Customer/project CRUD, 422 field errors, and stale version conflicts (409) with edits preserved.
+- [ ] Build fails if a tenant-facing repository exposes unscoped methods.
+- [ ] Two browser tabs in different organizations cannot mix permissions or data.
+
+## Frontend (P5, P6)
+- [ ] Evaluation of daisyUI + own React components vs Preline recorded against every FRONTEND criterion; form-library comparison recorded; owner decision noted.
+- [ ] Feature list from the modern-spring-ui reference implemented or explicitly deferred.
+- [ ] Strict dirty navigation, baseline Undo, error mapping with tab counts and summary, duplicate submission, dynamic arrays and failed-save preservation.
+- [ ] Keyboard navigation, focus restoration, axe checks and strict CSP pass.
+
+## Consolidation (P8)
+- [ ] Security scans reviewed and unresolved findings documented.
+- [ ] Optional teams: membership, assignment, cross-org rejection and team-scoped permissions tested before enabling.
