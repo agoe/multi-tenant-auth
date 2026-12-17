@@ -64,10 +64,15 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
   return (text ? JSON.parse(text) : null) as T;
 }
 
+export type PlatformRole = "user" | "superadmin" | "superviewer";
+
 export interface Session {
-  user: { id: string; email: string; name: string; emailVerified: boolean };
+  user: { id: string; email: string; name: string; emailVerified: boolean; platformRole?: PlatformRole | null };
   session: { expiresAt: string };
 }
+
+export const platformRoleOf = (session: Session): PlatformRole => session.user.platformRole ?? "user";
+export const isSuperuser = (session: Session) => platformRoleOf(session) !== "user";
 
 export interface Organization {
   id: string;
@@ -75,13 +80,106 @@ export interface Organization {
   slug: string;
 }
 
+export interface InvitationDetails {
+  id: string;
+  email: string;
+  role: string;
+  expiresAt: string;
+  organizationName: string;
+  organizationSlug: string;
+  accountExists: boolean;
+}
+
+export interface MemberRow {
+  id: string;
+  userId: string;
+  role: string;
+  email: string | null;
+  name: string | null;
+}
+
+export interface InvitationRow {
+  id: string;
+  email: string;
+  role: string | null;
+  expiresAt: string;
+}
+
+const q = encodeURIComponent;
+
 export const auth = {
   /** null when signed out. */
   getSession: () => apiGet<Session | null>("/api/auth/get-session"),
   signIn: (email: string, password: string) => apiPost<unknown>("/api/auth/sign-in/email", { email, password }),
   signOut: () => apiPost<unknown>("/api/auth/sign-out", {}),
+  /** Organizations the user is a member of. */
   listOrganizations: () => apiGet<Organization[]>("/api/auth/organization/list"),
+  /** Every organization; superusers only. */
+  platformOrganizations: () => apiGet<Organization[]>("/api/auth/platform/organizations"),
 };
+
+/** What the organization picker offers: every organization for superusers, memberships otherwise. */
+export function accessibleOrganizations(session: Session): Promise<Organization[]> {
+  return isSuperuser(session) ? auth.platformOrganizations() : auth.listOrganizations();
+}
+
+/** Invitation page (account app). */
+export const invitations = {
+  details: (id: string) => apiGet<InvitationDetails>(`/api/auth/invitation/details?id=${q(id)}`),
+  /** Creates the account for the invited address and signs it in. */
+  signUp: (invitationId: string, name: string, password: string) =>
+    apiPost<unknown>("/api/auth/invitation/sign-up", { invitationId, name, password }),
+  accept: (invitationId: string) => apiPost<unknown>("/api/auth/organization/accept-invitation", { invitationId }),
+  reject: (invitationId: string) => apiPost<unknown>("/api/auth/organization/reject-invitation", { invitationId }),
+};
+
+/** Member administration of one organization, the same shape for members and superadmins. */
+export interface OrganizationAdmin {
+  list(organizationId: string): Promise<{ members: MemberRow[]; invitations: InvitationRow[] }>;
+  invite(organizationId: string, email: string, role: string): Promise<unknown>;
+  updateRole(organizationId: string, memberId: string, role: string): Promise<unknown>;
+  remove(organizationId: string, memberId: string): Promise<unknown>;
+  cancelInvitation(invitationId: string): Promise<unknown>;
+}
+
+/** Members use Better Auth's organization endpoints, which check their own permissions. */
+const memberAdmin: OrganizationAdmin = {
+  async list(organizationId) {
+    const [members, invitations] = await Promise.all([
+      apiGet<{ members: { id: string; userId: string; role: string; user: { email: string; name: string } }[] }>(
+        `/api/auth/organization/list-members?organizationId=${q(organizationId)}`,
+      ),
+      apiGet<(InvitationRow & { status: string })[]>(`/api/auth/organization/list-invitations?organizationId=${q(organizationId)}`),
+    ]);
+    return {
+      members: members.members.map((m) => ({ id: m.id, userId: m.userId, role: m.role, email: m.user.email, name: m.user.name })),
+      invitations: invitations.filter((i) => i.status === "pending" && new Date(i.expiresAt) > new Date()),
+    };
+  },
+  invite: (organizationId, email, role) => apiPost("/api/auth/organization/invite-member", { organizationId, email, role }),
+  updateRole: (organizationId, memberId, role) =>
+    apiPost("/api/auth/organization/update-member-role", { organizationId, memberId, role }),
+  remove: (organizationId, memberId) =>
+    apiPost("/api/auth/organization/remove-member", { organizationId, memberIdOrEmail: memberId }),
+  cancelInvitation: (invitationId) => apiPost("/api/auth/organization/cancel-invitation", { invitationId }),
+};
+
+/** Superadmins are not members; they use the platform endpoints (superviewers may only list). */
+const platformAdmin: OrganizationAdmin = {
+  list: (organizationId) =>
+    apiGet<{ members: MemberRow[]; invitations: InvitationRow[] }>(`/api/auth/platform/organization/members?organizationId=${q(organizationId)}`),
+  invite: (organizationId, email, role) => apiPost("/api/auth/platform/organization/invite", { organizationId, email, role }),
+  updateRole: (organizationId, memberId, role) =>
+    apiPost("/api/auth/platform/organization/update-member-role", { organizationId, memberId, role }),
+  remove: (organizationId, memberId) => apiPost("/api/auth/platform/organization/remove-member", { organizationId, memberId }),
+  cancelInvitation: (invitationId) => apiPost("/api/auth/platform/organization/cancel-invitation", { invitationId }),
+};
+
+export const organizationAdmin = (session: Session): OrganizationAdmin => (isSuperuser(session) ? platformAdmin : memberAdmin);
+
+/** Superadmins only: creates an organization and invites its first owner. */
+export const createOrganization = (name: string, slug: string, ownerEmail: string) =>
+  apiPost<{ organization: Organization; invitationId: string }>("/api/auth/platform/organization/create", { name, slug, ownerEmail });
 
 /** The central account app's origin, derived from this app's host (<app>.<domain> -> account.<domain>). */
 export function accountOrigin(): string {

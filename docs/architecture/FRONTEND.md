@@ -16,9 +16,9 @@ apps/<app>/frontend/src/
   features/invitations/
   features/customers/
   features/projects/
-  routes/       # /o/{orgId}/... client routes, URL-driven nested state
+  routes/       # /o/{slug}/... client routes, URL-driven nested state
 ```
-P1 built minimal unstyled shells: the account app (sign up, verification landing, sign in, forgot/reset password, create organization) and the demo app (own sign-in, organizations, ping, sign out), on the shared `packages/api-client`. They switch on the pathname; the router is chosen with P2's organization routes. P2 adds the invitation acceptance route `/invitations/{id}` in the account app. Styling and widget libraries wait for the P5 evaluation.
+P1 built minimal unstyled shells: the account app (sign up, verification landing, sign in, forgot/reset password, create organization) and the demo app (own sign-in, organizations, ping, sign out), on the shared `packages/api-client`. P2 moved both apps to TanStack Router: tenant routes `/o/$slug/...`, the organization picker and switcher (`packages/ui`), the invitation page `/invite/$invitationId` and the members page `/o/$slug/members` in the account app; sign-up and the verification landing are gone (invite-only, [ACCOUNTS-AND-TENANTS](ACCOUNTS-AND-TENANTS.md)). Styling and widget libraries wait for the P5 evaluation.
 
 ## Component layer: open evaluation (P5)
 **Question:** are daisyUI styling plus our own typed React components enough, or do we need a behaviour library such as Preline, accepting its friction with React? Nothing is preselected. Preline is the named candidate to evaluate.
@@ -59,7 +59,7 @@ Prefer the variant with less code to own, **only if** it passes accessibility, C
 ## Forms and data
 - Evaluate React Hook Form + Zod against TanStack Form in the same spike; ship one.
 - TanStack Query for server state; query keys include the organization ID; clear the cache on logout and on organization change; targeted invalidation after writes.
-- Lightweight router with typed params, chosen in P1.
+- Router: **TanStack Router** (owner decision 2026-12-17), code-based routes, typed params and search params, plain Vite SPA. Compared with React Router 8.5.5, whose typed routes need its framework mode and code generation; bundle cost was about the same (26 KB vs 30 KB gzipped).
 - Generate API types from an OpenAPI description produced by Spring if it proves cheap; otherwise hand-written types checked by contract tests.
 - Behaviour rules from the reference: 422 field errors with tab counts and a linked summary, strict dirty navigation, baseline Undo, duplicate-submit prevention, 409 with edits kept, version as a string, money as decimal strings.
 - Navigation and actions use `/internal/permissions` (via a Spring endpoint) as a hint; the server authorizes every request.

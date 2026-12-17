@@ -45,6 +45,26 @@ function sessionHeaders(req: IncomingMessage): Headers {
   return headers;
 }
 
+type PlatformRole = "user" | "superadmin" | "superviewer";
+const platformRoleOf = (user: { platformRole?: unknown }): PlatformRole =>
+  user.platformRole === "superadmin" || user.platformRole === "superviewer" ? user.platformRole : "user";
+
+async function organizationExists(auth: Auth, organizationId: string): Promise<boolean> {
+  const { adapter } = await auth.$context;
+  return (await adapter.findOne({ model: "organization", where: [{ field: "id", value: organizationId }] })) !== null;
+}
+
+/** superadmin: every permission; superviewer: read actions only. Never membership-based. */
+function platformGrants(role: PlatformRole, permissions: Permissions): boolean {
+  if (role === "superadmin") return true;
+  if (role === "superviewer") return Object.values(permissions).every((actions) => actions.every((a) => a === "read"));
+  return false;
+}
+
+function auditPlatformAccess(userId: string, role: PlatformRole, organizationId: string, permissions: Permissions, allowed: boolean) {
+  console.log(JSON.stringify({ audit: "platform-authorize", userId, platformRole: role, organizationId, permissions, allowed }));
+}
+
 /** true / false, or "not_member" when Better Auth reports the user is not in the organization. */
 async function check(auth: Auth, headers: Headers, organizationId: string, permissions: Permissions) {
   try {
@@ -69,6 +89,18 @@ export async function authorize(auth: Auth, req: IncomingMessage, body: unknown)
   if (!session) return { status: 401, body: { reason: "no_session" } };
 
   const userId = session.user.id;
+  const role = platformRoleOf(session.user as { platformRole?: unknown });
+  if (role !== "user") {
+    // Superusers are not members; the organization must exist, and the platform role decides.
+    if (!(await organizationExists(auth, organizationId))) {
+      return { status: 200, body: { allowed: false, reason: "not_member", userId } };
+    }
+    const allowed = platformGrants(role, permissions);
+    auditPlatformAccess(userId, role, organizationId, permissions, allowed);
+    return allowed
+      ? { status: 200, body: { allowed: true, userId, organizationId, platformRole: role, sessionExpiresAt: session.session.expiresAt } }
+      : { status: 200, body: { allowed: false, reason: "missing_permission", userId } };
+  }
   const result = await check(auth, headers, organizationId, permissions);
   if (result === "not_member") return { status: 200, body: { allowed: false, reason: "not_member", userId } };
   if (!result) return { status: 200, body: { allowed: false, reason: "missing_permission", userId } };
@@ -86,6 +118,19 @@ export async function permissions(auth: Auth, req: IncomingMessage, body: unknow
   const headers = sessionHeaders(req);
   const session = await auth.api.getSession({ headers });
   if (!session) return { status: 401, body: { reason: "no_session" } };
+
+  const role = platformRoleOf(session.user as { platformRole?: unknown });
+  if (role !== "user") {
+    if (!(await organizationExists(auth, organizationId))) {
+      return { status: 200, body: { allowed: false, reason: "not_member", userId: session.user.id } };
+    }
+    const granted: Permissions = {};
+    for (const [resource, actions] of Object.entries(vocabulary)) {
+      const mine = actions.filter((action) => platformGrants(role, { [resource]: [action] }));
+      if (mine.length) granted[resource] = [...mine];
+    }
+    return { status: 200, body: { userId: session.user.id, organizationId, platformRole: role, permissions: granted } };
+  }
 
   const granted: Permissions = {};
   for (const [resource, actions] of Object.entries(vocabulary)) {

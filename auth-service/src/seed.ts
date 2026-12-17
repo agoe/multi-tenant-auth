@@ -1,40 +1,27 @@
-// Development seed: a verified user and an organization they own, so the demo app can be tried
-// without the email round trip. Idempotent. Runs as the auth runtime role (scripts/dev-seed.sh).
-//   SEED_EMAIL (default owner@example.test), SEED_PASSWORD (default "correct horse battery staple")
+// Development seed, idempotent. Runs as the auth runtime role (scripts/dev-seed.sh). No mail: the
+// seeded users start verified. All share SEED_PASSWORD (default "correct horse battery staple").
+//   owner@example.test       owner of test-org, member of second-org (so the organization picker shows)
+//   superadmin@example.test  platform role superadmin (owner rights in every organization)
+//   viewer@example.test      platform role superviewer (read-only in every organization)
 import { createAuth, createPool } from "./auth.ts";
 import { loadEnv } from "./env.ts";
+import { addMember, ensureOrganization, provisionUser } from "./users.ts";
 
 const env = loadEnv();
 const pool = createPool(env);
-// No mail on seeding: the seeded user is verified directly.
 const auth = createAuth(env, pool, async () => {});
-
-const email = process.env.SEED_EMAIL ?? "owner@example.test";
 const password = process.env.SEED_PASSWORD ?? "correct horse battery staple";
-const orgSlug = process.env.SEED_ORG_SLUG ?? "test-org";
 
 try {
-  const existing = await pool.query('SELECT id FROM "user" WHERE email = $1', [email]);
-  if (existing.rowCount === 0) {
-    await auth.api.signUpEmail({ body: { email, password, name: "Test Owner" } });
-    console.log(`created user ${email}`);
-  }
-  await pool.query('UPDATE "user" SET "emailVerified" = true WHERE email = $1', [email]);
+  const owner = await provisionUser(auth, { email: "owner@example.test", name: "Test Owner", password });
+  await provisionUser(auth, { email: "superadmin@example.test", name: "Super Admin", password, platformRole: "superadmin" });
+  await provisionUser(auth, { email: "viewer@example.test", name: "Super Viewer", password, platformRole: "superviewer" });
 
-  const signIn = await auth.api.signInEmail({ body: { email, password }, returnHeaders: true });
-  const cookie = (signIn.headers.getSetCookie?.() ?? [])
-    .map((value) => value.split(";", 1)[0])
-    .join("; ");
-  const headers = new Headers({ cookie });
-
-  const org = await pool.query("SELECT id FROM organization WHERE slug = $1", [orgSlug]);
-  if (org.rowCount === 0) {
-    const created = await auth.api.createOrganization({ headers, body: { name: "Test Organization", slug: orgSlug } });
-    console.log(`created organization ${orgSlug} (${created?.id})`);
-  } else {
-    console.log(`organization ${orgSlug} exists (${org.rows[0].id})`);
-  }
-  await auth.api.signOut({ headers });
+  const testOrg = await ensureOrganization(auth, "Test Organization", "test-org");
+  const secondOrg = await ensureOrganization(auth, "Second Organization", "second-org");
+  await addMember(auth, testOrg.id, owner.id, "owner");
+  await addMember(auth, secondOrg.id, owner.id, "member");
+  console.log(`seeded: owner@example.test, superadmin@example.test, viewer@example.test; test-org (${testOrg.id}), second-org (${secondOrg.id})`);
 } finally {
   await pool.end();
 }

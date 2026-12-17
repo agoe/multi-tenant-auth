@@ -19,15 +19,19 @@ Checked items were executed in the build container; see PROJECT-STATUS for dates
 - [x] `/internal/permissions` matches `/internal/authorize` for every vocabulary pair; hidden actions are still denied when called directly.
 - [x] Per-request authorization latency p50/p95 recorded.
 - [x] Shared session: signed in through one app, the user is signed in in every app; sign-out in any app ends it everywhere; each app's CSRF cookie stays on its own host.
-- [x] Only the account app forwards sign-up, verification, reset and account administration routes; email links open the account app.
+- [x] Only the account app forwards account routes (since P2: invitations, reset, member and platform administration); email links open the account app.
 
 ## Organizations and roles (P2)
-- [ ] Two organizations; the same user belongs to both with different roles.
-- [ ] Permission is evaluated for the organization in the URL, not the session's active organization; authorizing does not change the active organization.
+- [x] Two organizations; the same user belongs to both with different roles (auth tests; Playwright picker and switcher).
+- [x] Permission is evaluated for the organization in the URL, not the session's active organization; authorizing does not change the active organization.
 - [x] Non-member gets 403, not 401.
-- [ ] Invite, accept; reject expired, reused or wrong-identity invitations; unverified email cannot accept.
-- [ ] Create, edit, assign and revoke custom roles; deny unauthorized role management and privilege escalation in both create and update; last owner protected; pre-defined roles cannot be deleted.
-- [ ] Membership and role revocation take effect on the next request.
+- [x] Invite, accept; reject expired, reused, cancelled or wrong-identity invitations; unverified email cannot accept (Better Auth `requireEmailVerificationOnInvitation`; accounts from invitations start verified).
+- [ ] (Not yet: role administration UI and policy) Create, edit, assign and revoke custom roles; deny unauthorized role management and privilege escalation in both create and update; last owner protected; pre-defined roles cannot be deleted.
+- [ ] Membership and role revocation take effect on the next request (removal tested for platform administration; role change by members not yet).
+- [x] Sign-up is disabled; accounts come only from invitations; `/organization/create` is closed and superadmin-created organizations start without members, with an owner invitation.
+- [x] Superadmin: every permission in every existing organization without membership; superviewer: read only; unknown organization 403; platform role not settable through the API; `/platform/*` refused to everyone else.
+- [x] Platform member administration keeps at least one owner, accepts only existing roles and refuses member IDs of other organizations.
+- [x] Tenant slug routes: one membership opens directly, several show the picker, foreign slug shows "No access"; client routes are served `index.html`, API paths never are.
 
 ## Tenant data (P4)
 - [ ] Cross-tenant read/write/delete/list/search/count and nested-reference attacks denied (404), also at the database level via composite keys.

@@ -15,11 +15,6 @@ async function json(res: Response) {
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 
-async function createOrg(cookie: string, name: string): Promise<string> {
-  const res = await h.post("/organization/create", { name, slug: `${name}-${randomBytes(4).toString("hex")}` }, cookie);
-  assert.equal(res.status, 200, await res.clone().text());
-  return ((await res.json()) as { id: string }).id;
-}
 
 async function activeOrganization(cookie: string): Promise<string | null> {
   const res = await fetch(`${h.url}/api/auth/get-session`, { headers: { cookie, "x-real-ip": randomIp() } });
@@ -29,12 +24,13 @@ async function activeOrganization(cookie: string): Promise<string | null> {
 
 before(async () => {
   h = await startHarness();
-  owner = await h.verifiedUser(uniqueEmail("owner"));
+  const ownerEmail = uniqueEmail("owner");
+  owner = await h.verifiedUser(ownerEmail);
   outsider = await h.verifiedUser(uniqueEmail("outsider"));
   const viewerEmail = uniqueEmail("viewer");
   viewer = await h.verifiedUser(viewerEmail);
-  orgId = await createOrg(owner, "acme");
-  otherOrgId = await createOrg(owner, "other");
+  orgId = await h.organizationOwnedBy(ownerEmail, "acme");
+  otherOrgId = await h.organizationOwnedBy(ownerEmail, "other");
 
   const role = await h.post(
     "/organization/create-role",
@@ -43,7 +39,7 @@ before(async () => {
   );
   assert.equal(role.status, 200, await role.clone().text());
 
-  // Membership with the custom role, inserted directly (invitations arrive in P2).
+  // Membership with the custom role, inserted directly (invitations are tested in invitation.test.ts).
   const db = clientAs(h.env, h.env.db.user, h.env.db.password);
   await db.connect();
   await db.query(
@@ -73,18 +69,34 @@ test("the session cookie is shared across apps: parent domain, Secure, __Secure-
   assert.match(session, /SameSite=Lax/i);
 });
 
-test("verification and reset links point at the account app (baseURL)", async () => {
+test("reset links point at the account app (baseURL)", async () => {
   const email = uniqueEmail("links");
   await h.verifiedUser(email);
-  assert.ok(h.sink.linkFor(email, "Verify").startsWith(`${h.env.publicBaseUrl}/api/auth/verify-email`));
   const reset = await h.post("/request-password-reset", { email, redirectTo: `${h.env.publicBaseUrl}/reset-password` });
   assert.equal(reset.status, 200);
   assert.ok(h.sink.linkFor(email, "Reset").startsWith(`${h.env.publicBaseUrl}/api/auth/reset-password/`));
 });
 
+test("sign-up is disabled: accounts come from invitations only", async () => {
+  const res = await h.post("/sign-up/email", { email: uniqueEmail("signup"), password: "correct horse battery staple", name: "u" });
+  assert.equal(res.status, 400);
+  assert.equal(((await res.json()) as { code: string }).code, "EMAIL_PASSWORD_SIGN_UP_DISABLED");
+});
+
+test("organization/create is closed to everyone, superadmins included", async () => {
+  const email = uniqueEmail("creator");
+  const admin = await h.verifiedUser(email, undefined, "superadmin");
+  const res = await h.post("/organization/create", { name: "x", slug: `x-${randomBytes(4).toString("hex")}` }, admin);
+  assert.equal(res.status, 403);
+});
+
 test("an unverified user cannot sign in", async () => {
   const email = uniqueEmail("unverified");
-  await h.post("/sign-up/email", { email, password: "correct horse battery staple", name: "u" });
+  await h.verifiedUser(email);
+  const db = clientAs(h.env, h.env.db.user, h.env.db.password);
+  await db.connect();
+  await db.query('UPDATE "user" SET "emailVerified" = false WHERE email = $1', [email]);
+  await db.end();
   const res = await h.post("/sign-in/email", { email, password: "correct horse battery staple" });
   assert.equal(res.status, 403);
 });
@@ -168,7 +180,7 @@ test("permissions for a non-member is not_member", async () => {
 test("sign-out revokes the session on the next authorize", async () => {
   const email = uniqueEmail("revoke");
   const cookie = await h.verifiedUser(email);
-  const org = await createOrg(cookie, "revoke");
+  const org = await h.organizationOwnedBy(email, "revoke");
   assert.equal((await h.internal("/authorize", { organizationId: org, permissions: { customer: ["read"] } }, cookie)).status, 200);
   const out = await h.post("/sign-out", {}, cookie);
   assert.equal(out.status, 200);

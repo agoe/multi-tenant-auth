@@ -73,4 +73,23 @@ For each milestone record: commit, test commands and results, manual acceptance,
 - Spring tests create users directly at the auth service and mark them verified in the database; the email round trip is covered by the auth-service tests and the manual run.
 - Not verified: expired-session rejection (needs a short-lifetime test profile); Firefox and Safari with the `.saas.localhost` parent-domain cookie (Chromium only); Mailpit itself (stand-in only).
 
-**Next:** owner acceptance, then P2 (organizations, invitations, roles, switcher).
+**Next:** owner acceptance, then P2.
+
+## P2 (part 1) Superusers, invite-only accounts, tenant slugs — implemented, awaiting owner review (2026-12-17)
+
+Owner decisions and design: [ACCOUNTS-AND-TENANTS](architecture/ACCOUNTS-AND-TENANTS.md). Better Auth 1.7.30 behaviour relied on was read in its source: `disableSignUp` (`api/routes/sign-up`), `allowUserToCreateOrganization` and creator-is-owner (`organization/routes/crud-org`), invitation accept/get checks, `invitationExpiresIn`, `cancelPendingInvitationsOnReInvite` (`organization/routes/crud-invites`), member endpoints requiring membership (`crud-members`).
+
+**Delivered**
+- Auth service: `user.platformRole` (`user`, `superadmin`, `superviewer`; not settable through the API); superuser rules in `/internal/authorize` and `/internal/permissions` with an audit log line; sign-up and `/organization/create` closed; invitations 48 h with mail to `/invite/<id>`; plugin `platform.ts` with `/invitation/details`, `/invitation/sign-up` (rate-limited 3 per 10 s) and the superuser `/platform/*` endpoints (organizations, create, members, invite, update-member-role, remove-member, cancel-invitation) with the last-owner rule; `src/users.ts`, `scripts/platform-user.sh`; seed with owner (two organizations), superadmin and superviewer.
+- Spring: allowlists per app (sign-up removed; invitations, member and platform administration in the account app; `platform/organizations` in every app); `SpaWebConfig` serves `index.html` for client routes, never for `api/` or `actuator/` or missing assets. `TestAuth` creates users through `/invitation/sign-up`.
+- Frontends on TanStack Router 1.171.0 (code-based routes): demo app `/` (sign-in, picker or direct open) and `/o/$slug` (switcher, ping, "No access"); account app `/`, `/forgot-password`, `/reset-password`, `/invite/$invitationId`, `/o/$slug/members` (members and invitations for members and superadmins, read-only for superviewers), and organization creation for superadmins. Shared `packages/ui` (sign-in form, picker, switcher, platform badge).
+
+**Tests (this container)**
+- `scripts/test.sh`: auth service 59/59 (28 new: superuser matrix, platform role not settable, organization creation, invitation sign-up and accept, expired/cancelled/used/wrong-address invitations, 48 h expiry, several organizations, platform member administration and last owner, superviewer and member refusals); Spring 39/39 (new: superusers on ping, account gateway routes, SPA fallback).
+- `scripts/e2e.sh` through nginx with the stand-in mail sink: 6/6, twice (invite-only onboarding to `/o/<slug>`, owner invites a member, "No access", shared sign-out, password reset, picker and switcher, superviewer read-only).
+
+**Decisions and deviations**
+- `additionalFields.platformRole` instead of Better Auth's admin plugin (smaller surface; no impersonation or user-creation endpoints).
+- Spring test users come from invitations written to the database, so no sign-up path is needed in tests.
+
+**Not yet (rest of P2):** role administration UI and policy (create, edit, assign custom roles; who may manage roles), role-change revocation test by members, rejecting an invitation in the UI.

@@ -21,8 +21,8 @@ browser ──https──> nginx ──> <app> Spring (one per app) ──/api/a
 - **One login for all apps**: the session cookie `__Secure-better-auth.session_token` is set for
   the parent domain `.saas.localhost`, so every `<app>.saas.localhost` sends it. The session is
   stored in `auth.session` and checked on every request, so sign-out in one app ends it everywhere.
-  Each app has its own sign-in form. The account app handles sign-up, email verification and
-  password reset, so all mail links open it. Details: [MULTI-APP](architecture/MULTI-APP.md).
+  Each app has its own sign-in form. The account app handles invitations (the only way to get an
+  account), member administration and password reset, so all mail links open it. Details: [MULTI-APP](architecture/MULTI-APP.md).
 - **Permissions**: for every protected request, Spring calls `/internal/authorize` with the
   session cookie, the organization from the URL and the required permission. The answer is 401,
   403 or allowed. If the auth service is down, the answer is 503 (fail closed).
@@ -107,7 +107,7 @@ both Vite dev servers and nginx. Ctrl-C stops everything. Logs are in `.dev/logs
 
 | What | URL |
 |---|---|
-| Account app (sign-up, verification, password reset, organizations) | https://account.saas.localhost:8443 |
+| Account app (invitations, password reset, organizations and members) | https://account.saas.localhost:8443 |
 | Demo app (its own sign-in, organizations, ping) | https://demo.saas.localhost:8443 |
 | Mailpit inbox | http://127.0.0.1:8025 |
 
@@ -127,36 +127,46 @@ openssl x509 -in .dev/tls/cert.pem -noout -issuer    # should name "mkcert devel
 - **Firefox:** `brew install nss`, then `mkcert -install` again.
 - **Chrome or Safari:** quit fully and reopen. They keep a certificate they already rejected.
 
-## 6. Seeded user
+## 6. Seeded users
 
-`scripts/dev-seed.sh` creates `owner@example.test` with password `correct horse battery staple`,
-already verified, and the organization `test-org` that it owns. It sends no mail. Use it to go
-straight to the demo app.
+`scripts/dev-seed.sh` creates these users, all with the password `correct horse battery staple`,
+already verified (no mail):
 
-Signing up again with an email that already exists sends no mail either. Better Auth then
-answers like a successful sign-up, so the form can't be used to find out which emails are
-registered. The auth log shows `Sign-up attempt for existing email`. Use a new address, such as
-`you+1@example.test`, to see the verification mail.
+| User | What it is |
+|---|---|
+| `owner@example.test` | Owner of `test-org`, member of `second-org`, so the organization picker shows |
+| `superadmin@example.test` | Platform role superadmin: owner rights in every organization, creates organizations |
+| `viewer@example.test` | Platform role superviewer: read-only in every organization |
+
+Sign-up is invite-only. New accounts come from invitations; to make an existing or new user a
+superuser, run `scripts/platform-user.sh <email> superadmin` (or `superviewer`, or `user` to
+remove it). For a new user it asks for the password on stdin. Details:
+[ACCOUNTS-AND-TENANTS](architecture/ACCOUNTS-AND-TENANTS.md).
 
 ## 7. Manual walkthrough
 
-1. **Sign-up:** in the account app, sign up with a new email.
-2. **Unverified sign-in refused:** signing in to the demo app fails with "email not verified".
-3. **Verification:** in Mailpit, open "Verify your email address" and click the link. It opens
-   the account app.
-4. **Shared session:** sign in to the demo app. Open the account app: you are already signed in.
-5. **Organization:** create an organization in the account app. Reload the demo app: it is listed.
-   Ping returns "pong".
-6. **Shared sign-out:** sign out in the demo app. Reload the account app: you are signed out there too.
-7. **Password reset:** in the account app, use "Forgot password". Open the reset mail in Mailpit,
+1. **New organization:** sign in to the account app as `superadmin@example.test`. Under "New
+   organization", enter a name, a slug such as `acme` and an owner email you have not used yet.
+2. **Invitation:** in Mailpit, open "Invitation to …" and click the link. It opens the account
+   app at `/invite/…`. Choose a name and password: the account is created, verified and joined.
+3. **Shared session and slug:** open the demo app. You are already signed in, and your only
+   organization opens at `/o/acme`. Ping returns "pong".
+4. **Inviting a member:** in the account app, open the organization. On its members page, invite
+   another new address as `member`, and accept that invitation in a private window.
+5. **Several organizations:** sign in to the demo app as `owner@example.test`. The picker shows
+   both organizations; the switcher in the header changes the organization and the URL.
+6. **Superviewer:** as `viewer@example.test` every organization is listed, Ping works, and the
+   members page in the account app is read-only.
+7. **Shared sign-out:** sign out in the demo app. Reload the account app: you are signed out there too.
+8. **Password reset:** in the account app, use "Forgot password". Open the reset mail in Mailpit,
    set a new password, and sign in to the demo app with it. The old password no longer works.
 
 More checks worth trying:
 
 - **Wrong password:** a wrong password is refused. After several fast failed attempts you get
   "too many requests" (rate limit).
-- **No permission:** a second user who is not a member gets 403 on ping for your organization's
-  id, and 401 when signed out.
+- **No access:** open `/o/test-org` in the demo app as a user who is not a member: "No access".
+  The API answers 403 for a non-member and 401 when signed out.
 - **Auth service down:** stop the auth service (`pkill -f "node src/server.ts"`). Ping answers 503
   (fail closed), not 200 or 401. Restart the stack afterwards.
 - **Sessions are server-side:** delete the session row in `auth.session` while signed in. The next
@@ -181,16 +191,22 @@ pnpm --filter e2e exec playwright install chromium   # once
 scripts/e2e.sh            # add --headed to watch, or --ui for Playwright's UI
 ```
 
-`e2e/tests/account-flows.spec.ts` automates the walkthrough in section 7:
+`e2e/tests/account-flows.spec.ts` automates the walkthrough in section 7. It runs
+`scripts/dev-seed.sh` first and uses the seeded users:
 
-1. The verification mail arrives in Mailpit, and its link verifies the address.
-2. After signing in, the demo app shows the user as signed in, and Ping answers "pong".
+1. A superadmin creates an organization; the owner joins from the Mailpit invitation and lands in
+   the demo app at `/o/<slug>`, where Ping answers "pong".
+2. The owner invites a member from the members page; the member joins, can open the organization,
+   and sees "No access" for an organization it does not belong to.
 3. Signing out in the demo app also signs out of the account app.
 4. "Forgot password" through the Mailpit mail sets a new password. The old password is refused,
    and the new one works in the demo app.
+5. A member of two organizations picks one and switches in the header.
+6. A superviewer sees every organization, Ping works, and the members page is read-only.
 
-Each run signs up a new `e2e-*@example.test` user in your dev database. Sign-in is rate-limited
-to 3 per 10 seconds from one address, so the last test waits about 10 seconds.
+Each run creates an organization `e2e-<time>` and two `e2e-*@example.test` users in your dev
+database. Sign-in is rate-limited to 3 per 10 seconds from one address, so some tests wait about
+10 seconds.
 
 `scripts/build.sh` builds everything as release does: frozen lockfiles, type checks, frontend
 builds and one `app.jar` per app.

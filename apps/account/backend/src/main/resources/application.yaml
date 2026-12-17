@@ -8,17 +8,37 @@ spring:
 saas:
   server:
     port: ${ACCOUNT_PORT:8081}
-  # The central account app forwards the full account route set (MULTI-APP.md).
+  # The central account app forwards the account route set (MULTI-APP.md). Sign-up is
+  # invite-only: new accounts come from /invitation/sign-up. Organizations are created by
+  # superadmins through /platform/organization/create.
   auth-gateway:
     routes:
-      - "POST /sign-up/email"
       - "POST /sign-in/email"
       - "POST /sign-out"
       - "GET /get-session"
-      - "GET /verify-email"
-      - "POST /send-verification-email"
       - "POST /request-password-reset"
       - "GET /reset-password/{token}"
       - "POST /reset-password"
-      - "POST /organization/create"
+      # Invitations: the invitation page and accepting as an existing or new user.
+      - "GET /invitation/details"
+      - "POST /invitation/sign-up"
+      - "POST /organization/accept-invitation"
+      - "POST /organization/reject-invitation"
+      - "GET /organization/list-user-invitations"
+      # Organization administration by its own members (Better Auth checks their permissions).
       - "GET /organization/list"
+      - "GET /organization/list-members"
+      - "GET /organization/list-invitations"
+      - "POST /organization/invite-member"
+      - "POST /organization/update-member-role"
+      - "POST /organization/remove-member"
+      - "POST /organization/cancel-invitation"
+      - "POST /organization/leave"
+      # Platform administration by superusers (platform.ts checks the platform role).
+      - "GET /platform/organizations"
+      - "POST /platform/organization/create"
+      - "GET /platform/organization/members"
+      - "POST /platform/organization/invite"
+      - "POST /platform/organization/update-member-role"
+      - "POST /platform/organization/remove-member"
+      - "POST /platform/organization/cancel-invitation"

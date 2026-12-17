@@ -43,19 +43,33 @@ export async function mailLink(to: string, subject: string): Promise<string> {
   return link!;
 }
 
-export async function signUp(page: Page, email: string, password: string) {
-  await page.goto(`${ACCOUNT}/sign-up`);
+/** Users from scripts/dev-seed.sh (scripts/e2e.sh runs it first). */
+export const SEED = {
+  password: "correct horse battery staple",
+  owner: "owner@example.test", // owner of test-org, member of second-org
+  superadmin: "superadmin@example.test",
+  viewer: "viewer@example.test", // superviewer
+};
+
+/** Opens an invitation link as a new user, creates the account and joins. */
+export async function acceptAsNewUser(page: Page, inviteLink: string, password: string) {
+  await page.goto(inviteLink);
+  await expect(page.getByRole("heading", { name: /^Invitation to / })).toBeVisible();
   await page.getByLabel("Name").fill("E2E");
-  await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.getByText("Check your inbox")).toBeVisible();
+  await page.getByRole("button", { name: "Create account and join" }).click();
+  await expect(page.getByText(/^You joined /)).toBeVisible();
+}
+
+export async function signOut(page: Page) {
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 }
 
 /**
  * Signs in with the sign-in form of the page's app (account or demo) and returns the HTTP status.
  * Better Auth allows 3 sign-ins per 10 s from one client address, and every test runs from the
- * same one. On 429 this waits out the window once and submits again, so the rate limit stays on.
+ * same one. On 429 this waits out the window and submits again, so the rate limit stays on.
  */
 export async function signIn(page: Page, email: string, password: string): Promise<number> {
   await page.getByLabel("Email").fill(email);
@@ -66,7 +80,7 @@ export async function signIn(page: Page, email: string, password: string): Promi
     return (await response).status();
   };
   let status = await submit();
-  if (status === 429) {
+  for (let retry = 0; status === 429 && retry < 3; retry++) {
     await page.waitForTimeout(10_500);
     status = await submit();
   }
