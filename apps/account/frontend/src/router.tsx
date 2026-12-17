@@ -451,7 +451,8 @@ function Members() {
           </>
         )
       )}
-      {!readOnly && (
+      {/* Without the right to list members (a plain member) there is no right to invite either. */}
+      {!readOnly && list && !("error" in list) && (
         <form onSubmit={invite.onSubmit}>
           <h3>Invite</h3>
           <label>

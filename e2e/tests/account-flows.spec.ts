@@ -62,6 +62,11 @@ test("the owner invites a member from the members page; the member joins and can
   // A deep link to an organization the member does not belong to.
   await page.goto(`${DEMO}/o/test-org`);
   await expect(page.getByRole("heading", { name: "No access" })).toBeVisible();
+
+  // A plain member cannot manage members, so the members page offers no invitation form.
+  await page.goto(`${ACCOUNT}/o/${slug}/members`);
+  await expect(page.getByRole("alert")).toContainText("not allowed");
+  await expect(page.getByRole("button", { name: "Send invitation" })).toHaveCount(0);
 });
 
 test("an invitation for an existing account asks to sign in with the invited address", async ({ page }) => {
