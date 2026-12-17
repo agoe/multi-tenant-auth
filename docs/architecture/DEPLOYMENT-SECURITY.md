@@ -2,7 +2,7 @@
 
 ## Local development
 - **PostgreSQL:** an existing local installation, not Docker (owner decision 2026-12-17). A versioned setup script (`psql`, run as a local superuser once) creates the database, the `auth` and `app` schemas and the four roles below. It is idempotent and never drops anything. The PostgreSQL major version is pinned in documentation and checked by the script.
-- **Other services** run as local processes: nginx with local TLS certificates (only listener on 443), Spring (`./gradlew bootRun`), the auth service (`node`), the Vite dev server and a mail sink (for example the Mailpit binary). Auth service, Spring and mail sink bind to `127.0.0.1` only.
+- **Other services** run as local processes: nginx with local TLS certificates (the only public listener; port 8443 by default so no root is needed, `PUBLIC_PORT=443` where allowed), Spring (boot jar), the auth service (`node src/server.ts`), the Vite dev server and a mail sink (the Mailpit binary). All of them bind to `127.0.0.1` only. `scripts/dev-start.sh` starts them in order behind health checks.
 - A start script launches the processes in order with health checks. Containers are not required for development; production packaging is decided later.
 
 ## Production topology
@@ -13,7 +13,7 @@ nginx (only public listener, TLS), app (Spring + static Vite assets), auth (priv
 |---|---|
 | `auth_migrator` | Owns schema `auth`; DDL. Used only by the Better Auth CLI. |
 | `auth_runtime` | DML on `auth` tables. Used by the auth service. |
-| `app_migrator` | Owns schema `app`; DDL. Used only by Flyway. |
+| `app_migrator` | Owns schema `app`; DDL. Used only by the Hibernate schema-update step. |
 | `app_runtime` | DML on `app` tables. Used by Spring. No rights on `auth`. |
 Neither runtime role can run DDL or read the other schema. Startup never drops or recreates tables.
 

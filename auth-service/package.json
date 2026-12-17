@@ -1,0 +1,25 @@
+{
+  "name": "auth-service",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26.15.0 <27"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 test/*.test.ts",
+    "migrate": "auth migrate --config src/auth-cli.ts --yes",
+    "generate": "auth generate --config src/auth-cli.ts --output .dev/auth-schema.sql --yes"
+  },
+  "dependencies": {
+    "better-auth": "1.7.30",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "auth": "1.7.30",
+    "typescript": "7.0.2"
+  }
+}

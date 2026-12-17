@@ -9,7 +9,7 @@
 - Typed reusable TSX controls covering the feature list of the [modern-spring-ui reference](architecture/MODERN-SPRING-UI.md); form errors, dirty navigation, duplicate-submit prevention, dynamic arrays, searchable multi-select, accessible dialog/sheet and tabs.
 - Time-boxed evaluation of whether daisyUI plus our own React components suffice or Preline is needed, building the same hard widgets both ways and recording the criteria in FRONTEND; the owner decides on the evidence.
 - URL-driven state: organization in the path, nested selection in the query, deepest valid state wins.
-- PostgreSQL persistence with versioned, non-destructive migrations (Flyway for business, Better Auth CLI for auth); reproducible builds; automated backend, auth service and browser tests.
+- PostgreSQL persistence with non-destructive schema migrations run as explicit steps with migration roles (Hibernate `ddl-auto=update` for business for now, Better Auth CLI for auth); reproducible builds; automated backend, auth service and browser tests.
 - Local HTTPS development environment matching production cookie and origin behaviour.
 - Per-request authorization latency (p50/p95) measured and recorded in PROJECT-STATUS.
 

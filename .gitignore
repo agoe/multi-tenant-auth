@@ -1,0 +1,21 @@
+# Secrets and local state
+.secrets/
+.dev/
+*.log
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Gradle / JVM
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+.kotlin/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.DS_Store
