@@ -1,5 +1,14 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { createRootRoute, createRoute, createRouter, Link, Outlet, redirect, useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Link,
+  Outlet,
+  redirect,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import {
   accessibleOrganizations,
   ApiError,
@@ -312,7 +321,15 @@ function Invitation() {
   );
 }
 
-function InvitationSignUp({ invitationId, email, onSignedUp }: { invitationId: string; email: string; onSignedUp: () => Promise<void> }) {
+function InvitationSignUp({
+  invitationId,
+  email,
+  onSignedUp,
+}: {
+  invitationId: string;
+  email: string;
+  onSignedUp: () => Promise<void>;
+}) {
   const { message, busy, onSubmit } = useAction(async (form) => {
     await invitations.signUp(invitationId, field(form, "name"), String(form.get("password")));
     await onSignedUp();
@@ -362,7 +379,10 @@ function Members() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const admin = organizationAdmin(session);
-  const readOnly = platformRoleOf(session) === "superviewer";
+  const superviewer = platformRoleOf(session) === "superviewer";
+  // A plain member sees the members but may not manage them.
+  const plainMember = !!list && !("error" in list) && list.invitations === null;
+  const readOnly = superviewer || plainMember;
 
   const invite = useAction(async (form) => {
     await admin.invite(organization!.id, field(form, "email"), field(form, "role"));
@@ -388,7 +408,8 @@ function Members() {
         <Link to="/">All organizations</Link>
       </p>
       <h2>{organization.name}: members</h2>
-      {readOnly && <p>Read-only view.</p>}
+      {superviewer && <p>Read-only view.</p>}
+      {plainMember && <p>Only owners and admins of {organization.name} can invite or manage members.</p>}
       {error && <p role="alert">{error}</p>}
       {list && "error" in list ? (
         <p role="alert">{list.error}</p>
@@ -405,53 +426,66 @@ function Members() {
                 </tr>
               </thead>
               <tbody>
-                {list.members.map((m) => (
-                  <tr key={m.id}>
-                    <td>{m.email}</td>
-                    <td>{m.name}</td>
-                    <td>
-                      {readOnly ? (
-                        m.role
-                      ) : (
-                        <select
-                          aria-label={`Role of ${m.email}`}
-                          value={m.role}
-                          onChange={(e) => void run(() => admin.updateRole(organization.id, m.id, e.target.value))()}
-                        >
-                          {[...new Set([...ROLES, m.role])].map((r) => (
-                            <option key={r}>{r}</option>
-                          ))}
-                        </select>
-                      )}
-                    </td>
-                    {!readOnly && (
+                {list.members.map((m) => {
+                  // Your own role and membership are not changed here (that is "leave", not "remove").
+                  const self = m.userId === session.user.id;
+                  return (
+                    <tr key={m.id}>
                       <td>
-                        <button type="button" onClick={run(() => admin.remove(organization.id, m.id))}>
-                          Remove {m.email}
-                        </button>
+                        {m.email}
+                        {self && " (you)"}
                       </td>
-                    )}
-                  </tr>
-                ))}
+                      <td>{m.name}</td>
+                      <td>
+                        {readOnly || self ? (
+                          m.role
+                        ) : (
+                          <select
+                            aria-label={`Role of ${m.email}`}
+                            value={m.role}
+                            onChange={(e) => void run(() => admin.updateRole(organization.id, m.id, e.target.value))()}
+                          >
+                            {[...new Set([...ROLES, m.role])].map((r) => (
+                              <option key={r}>{r}</option>
+                            ))}
+                          </select>
+                        )}
+                      </td>
+                      {!readOnly && (
+                        <td>
+                          {!self && (
+                            <button type="button" onClick={run(() => admin.remove(organization.id, m.id))}>
+                              Remove {m.email}
+                            </button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-            <h3>Pending invitations</h3>
-            <ul aria-label="Pending invitations">
-              {list.invitations.map((i) => (
-                <li key={i.id}>
-                  {i.email} ({i.role}){" "}
-                  {!readOnly && (
-                    <button type="button" onClick={run(() => admin.cancelInvitation(i.id))}>
-                      Cancel invitation for {i.email}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            {list.invitations && (
+              <>
+                <h3>Pending invitations</h3>
+                {list.invitations.length === 0 && <p>None.</p>}
+                <ul aria-label="Pending invitations">
+                  {list.invitations.map((i) => (
+                    <li key={i.id}>
+                      {i.email} ({i.role}){" "}
+                      {!readOnly && (
+                        <button type="button" onClick={run(() => admin.cancelInvitation(i.id))}>
+                          Cancel invitation for {i.email}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </>
         )
       )}
-      {/* Without the right to list members (a plain member) there is no right to invite either. */}
       {!readOnly && list && !("error" in list) && (
         <form onSubmit={invite.onSubmit}>
           <h3>Invite</h3>

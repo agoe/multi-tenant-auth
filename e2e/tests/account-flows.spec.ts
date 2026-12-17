@@ -63,16 +63,26 @@ test("the owner invites a member from the members page; the member joins and can
   await page.goto(`${DEMO}/o/test-org`);
   await expect(page.getByRole("heading", { name: "No access" })).toBeVisible();
 
-  // A plain member cannot manage members, so the members page offers no invitation form.
+  // A plain member sees the members, read-only, and no errors.
   await page.goto(`${ACCOUNT}/o/${slug}/members`);
-  await expect(page.getByRole("alert")).toContainText("not allowed");
+  await expect(page.getByText(`Only owners and admins of ${tenant} can invite or manage members.`)).toBeVisible();
+  await expect(page.getByRole("cell", { name: memberEmail })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send invitation" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
 });
 
 test("an invitation for an existing account asks to sign in with the invited address", async ({ page }) => {
   await page.goto(ACCOUNT);
   expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
   await page.getByRole("button", { name: tenant, exact: true }).click();
+  // The owner manages the others, not their own membership.
+  await expect(page.getByRole("cell", { name: `${ownerEmail} (you)` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Remove ${ownerEmail}` })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Remove ${memberEmail}` })).toBeVisible();
+  await page.getByLabel(`Role of ${memberEmail}`).selectOption("admin");
+  await page.reload();
+  await expect(page.getByLabel(`Role of ${memberEmail}`)).toHaveValue("admin");
   await page.getByLabel("Email").fill(SEED.owner);
   await page.getByRole("button", { name: "Send invitation" }).click();
   await expect(page.getByText("Invitation sent.")).toBeVisible();
