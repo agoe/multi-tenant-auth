@@ -64,6 +64,8 @@ For each milestone record: commit, test commands and results, manual acceptance,
 
 **Manual acceptance (same container, Chromium via Playwright through nginx)**: sign-up in the account app → unverified sign-in refused in the demo app → verification link (host `account.saas.localhost`) → sign-in in the account app → cookie `__Secure-better-auth.session_token`, domain `.saas.localhost`, Secure, HttpOnly, SameSite=Lax; XSRF-TOKEN host-only per app → organization created → demo app already signed in (shared session) → ping "pong" → sign-out in the demo app also signs out the account app → forgot password from the demo app's link → reset link opens the account app → new password works in the demo app. No console errors. Spoofed `X-Forwarded-For`/`X-Real-IP` through nginx did not reset Better Auth's sign-in rate limit (401, 401, 401, then 429).
 
+**Browser e2e suite (2026-12-17)**: the manual flows above are now automated in `e2e/` (Playwright 1.66.0, run with `scripts/e2e.sh` against the running stack, mail read through Mailpit's API `GET /api/v1/messages` and `GET /api/v1/message/{ID}`, checked against Mailpit's openapi.json). The 4 tests are: verification mail and link, shared session with ping "pong", shared sign-out, and password reset (old password 401, new one works). In this container they passed twice through nginx, with the test mail sink standing in for Mailpit. Not yet run against a real Mailpit.
+
 **Decisions and deviations**
 - Mail sink via Mailpit's HTTP API instead of SMTP (no mail library). Tests use a stand-in (`auth-service/test/mail-sink.ts`).
 - Effective permissions at `GET /api/organizations/{orgId}/permissions`, excluded from the single-permission interceptor; it requires membership itself.

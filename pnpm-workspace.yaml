@@ -2,3 +2,4 @@ packages:
   - auth-service
   - apps/*/frontend
   - packages/*
+  - e2e

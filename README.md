@@ -20,6 +20,8 @@ Start with [ARCHITECTURE](docs/ARCHITECTURE.md), [MULTI-APP](docs/architecture/M
 PostgreSQL 16 or newer (local install), JDK 21 or newer, Node 26.15.0 with pnpm 12.29.0 (`npm i -g pnpm@12.29.0`), nginx, openssl (or mkcert for a trusted certificate). Optional now, needed from P1: [Mailpit](https://mailpit.axllent.org/).
 
 ## First run
+Full walkthrough with macOS setup, settings, pgAdmin, certificate troubleshooting and a manual test plan: [GETTING-STARTED](docs/GETTING-STARTED.md).
+
 ```sh
 pnpm install --frozen-lockfile
 scripts/dev-secrets.sh                      # creates .secrets/ (git-ignored), never overwrites
@@ -34,5 +36,6 @@ Ctrl-C stops the stack. `*.localhost` names resolve to 127.0.0.1 in current brow
 scripts/build.sh    # frozen lockfiles, typecheck, frontend builds, apps/<app>/backend/build/libs/app.jar
 PSQL_ADMIN="psql -U postgres" scripts/test.sh     # throwaway saas_test_* database, dropped afterwards
 ./gradlew :apps:demo:backend:test   # one module (needs the variables scripts/test.sh sets)
+scripts/e2e.sh      # Playwright browser tests against the running dev stack (docs/GETTING-STARTED.md)
 ```
 Settings (apps, ports, database name, public domain) are environment variables documented in `scripts/lib.sh`. Adding an app: [MULTI-APP](docs/architecture/MULTI-APP.md#adding-an-app).
