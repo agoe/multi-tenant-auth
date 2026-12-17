@@ -3,6 +3,31 @@
 How to install, run and try the prototype on a development machine. The examples are for macOS
 with Homebrew. On Linux, use your package manager and `PSQL_ADMIN="sudo -u postgres psql"`.
 
+## 0. How it fits together (state after P1)
+
+```
+browser ──https──> nginx ──> <app> Spring (one per app) ──/api/auth/* allowlist──> auth service ──> Postgres schema auth
+          *.saas.localhost:8443      │                       ──/internal/authorize──>  (Node + Better Auth,
+                                     └──> Postgres schema <app>                         127.0.0.1 only)
+```
+
+- **Auth service**: our own small Node program (`auth-service/`). It uses the Better Auth
+  *library* (`better-auth` from npm) for users, passwords, sessions, organizations and roles.
+  Better Auth is not a separate server you install. The service listens on 127.0.0.1 only.
+- **Who can reach the auth service**: nginx has no route to it. The browser only talks to the
+  Spring apps. Each Spring app forwards a fixed list of `/api/auth/*` routes (its allowlist in
+  `application.yaml`; the demo app allows sign-in, sign-out, get-session and the organization
+  list) and drops forwarding headers. `/internal/*` requires a service token that only Spring has.
+- **One login for all apps**: the session cookie `__Secure-better-auth.session_token` is set for
+  the parent domain `.saas.localhost`, so every `<app>.saas.localhost` sends it. The session is
+  stored in `auth.session` and checked on every request, so sign-out in one app ends it everywhere.
+  Each app has its own sign-in form. The account app handles sign-up, email verification and
+  password reset, so all mail links open it. Details: [MULTI-APP](architecture/MULTI-APP.md).
+- **Permissions**: for every protected request, Spring calls `/internal/authorize` with the
+  session cookie, the organization from the URL and the required permission. The answer is 401,
+  403 or allowed. If the auth service is down, the answer is 503 (fail closed).
+  Details: [SPRING-SECURITY](architecture/SPRING-SECURITY.md), [AUTH-SERVICE](architecture/AUTH-SERVICE.md).
+
 ## 1. Prerequisites
 
 ```sh
