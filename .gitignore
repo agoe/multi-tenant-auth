@@ -1,21 +1,74 @@
-# Secrets and local state
+# Secrets and local state (scripts/dev-secrets.sh, scripts/dev-start.sh)
 .secrets/
 .dev/
-*.log
+.env
+.env.*
+!.env.example
+playwright-env.sh
 
-# Node
-node_modules/
-dist/
-*.tsbuildinfo
+# Local Spring overrides
+**/application-local.yaml
 
-# Gradle / JVM
+### Gradle / JVM ###
 .gradle/
 build/
 !gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
 .kotlin/
+HELP.md
 
-# IDE
+### Node / pnpm (pnpm-lock.yaml is the only lockfile) ###
+node_modules/
+dist/
+*.tsbuildinfo
+package-lock.json
+yarn.lock
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+### Playwright and coverage ###
+**/test-results/
+**/playwright-report/
+**/playwright/.cache/
+**/playwright/.auth/
+**/blob-report/
+**/coverage/
+
+### IntelliJ IDEA ###
 .idea/
-.vscode/
+*.iws
 *.iml
+*.ipr
+out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+
+### Eclipse / STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
+
+### OS ###
 .DS_Store
+
+# Logs
+*.log
