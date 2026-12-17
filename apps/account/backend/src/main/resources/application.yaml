@@ -8,3 +8,17 @@ spring:
 saas:
   server:
     port: ${ACCOUNT_PORT:8081}
+  # The central account app forwards the full account route set (MULTI-APP.md).
+  auth-gateway:
+    routes:
+      - "POST /sign-up/email"
+      - "POST /sign-in/email"
+      - "POST /sign-out"
+      - "GET /get-session"
+      - "GET /verify-email"
+      - "POST /send-verification-email"
+      - "POST /request-password-reset"
+      - "GET /reset-password/{token}"
+      - "POST /reset-password"
+      - "POST /organization/create"
+      - "GET /organization/list"

@@ -20,6 +20,8 @@ const valid = {
   AUTH_DB_NAME: "db",
   AUTH_DB_USER: "auth_runtime",
   AUTH_DB_PASSWORD_FILE: secret,
+  AUTH_COOKIE_DOMAIN: "app.localhost",
+  MAIL_SINK_URL: "http://127.0.0.1:8025",
 };
 
 test("accepts a complete configuration", () => {
@@ -49,13 +51,18 @@ test("requires an https origin without a path", () => {
 test("trusts the base URL plus every listed app origin", () => {
   const env = loadEnv({
     ...valid,
-    AUTH_TRUSTED_ORIGINS: "https://demo.saas.localhost:8443, https://app.localhost:8443",
+    AUTH_TRUSTED_ORIGINS: "https://demo.app.localhost:8443, https://app.localhost:8443",
   });
-  assert.deepEqual(env.trustedOrigins, [
-    "https://app.localhost:8443",
-    "https://demo.saas.localhost:8443",
-  ]);
-  assert.throws(() => loadEnv({ ...valid, AUTH_TRUSTED_ORIGINS: "http://demo.saas.localhost" }), /https origin/);
+  assert.deepEqual(env.trustedOrigins, ["https://app.localhost:8443", "https://demo.app.localhost:8443"]);
+  assert.throws(() => loadEnv({ ...valid, AUTH_TRUSTED_ORIGINS: "http://demo.app.localhost" }), /https origin/);
+});
+
+test("every origin must sit under the shared cookie domain", () => {
+  assert.throws(
+    () => loadEnv({ ...valid, AUTH_TRUSTED_ORIGINS: "https://demo.other.localhost" }),
+    /not under AUTH_COOKIE_DOMAIN/,
+  );
+  assert.throws(() => loadEnv({ ...valid, AUTH_COOKIE_DOMAIN: "localhost" }), /domain name/);
 });
 
 test("rejects malformed ports", () => {

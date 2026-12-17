@@ -41,7 +41,12 @@ test("/internal/* requires the service token", async () => {
     method: "POST",
     headers: { authorization: `Bearer ${env.internalServiceToken}` },
   });
-  assert.equal(right.status, 404, "no internal routes exist before P1");
+  assert.equal(right.status, 400, "a malformed request with a valid token is a 400");
+  const unknown = await fetch(`${url}/internal/other`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.internalServiceToken}` },
+  });
+  assert.equal(unknown.status, 404);
 });
 
 test("unknown paths are 404", async () => {

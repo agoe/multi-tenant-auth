@@ -12,6 +12,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@saas/api-client": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

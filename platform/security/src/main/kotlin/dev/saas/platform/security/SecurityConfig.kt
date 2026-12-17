@@ -8,8 +8,12 @@ import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.web.SecurityFilterChain
 
 /**
- * P0 baseline: fail closed. Health probes and static assets are public; every API route is
- * denied until P1 adds the auth gateway and the `/internal/authorize` check.
+ * Fail closed. Health probes and static assets are public. Under `/api/` only these exist:
+ * the auth gateway (its own allowlist), the CSRF cookie, and tenant routes under
+ * `/api/organizations/` (each authorized by [TenantAuthorizationInterceptor], or effective
+ * permissions, which checks membership itself). Everything
+ * else under `/api/` is denied. CSRF protection covers every state-changing request, the
+ * forwarded auth routes included.
  * There is no Spring login session; Better Auth owns sessions. Not loaded by the non-web
  * schema-update step.
  */
@@ -21,6 +25,7 @@ class SecurityConfig {
         http
             .authorizeHttpRequests {
                 it.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                it.requestMatchers("/api/auth/**", "/api/csrf", "/api/organizations/**").permitAll()
                 it.requestMatchers("/actuator/**", "/api/**").denyAll()
                 it.anyRequest().permitAll()
             }

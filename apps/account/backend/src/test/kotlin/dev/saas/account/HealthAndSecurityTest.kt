@@ -32,8 +32,9 @@ class HealthAndSecurityTest(
     }
 
     @Test
-    fun `API routes are closed until P1`() {
-        assertEquals(403, get("/api/organizations/x/ping").statusCode())
+    fun `API routes outside the known set are closed`() {
+        assertEquals(403, get("/api/other").statusCode())
+        assertEquals(403, get("/api/internal/authorize").statusCode())
     }
 
     @Test

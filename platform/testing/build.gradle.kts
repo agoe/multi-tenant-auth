@@ -2,7 +2,8 @@ plugins {
     id("saas.library-conventions")
 }
 
-// Test helpers for the throwaway database created by scripts/test.sh.
+// Test helpers for the throwaway database and the auth service started by scripts/test.sh.
 dependencies {
+    api("tools.jackson.core:jackson-databind")
     runtimeOnly("org.postgresql:postgresql")
 }

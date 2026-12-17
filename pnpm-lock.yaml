@@ -187,6 +187,9 @@ importers:
 
   apps/account/frontend:
     dependencies:
+      '@saas/api-client':
+        specifier: workspace:*
+        version: link:../../../packages/api-client
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -212,6 +215,9 @@ importers:
 
   apps/demo/frontend:
     dependencies:
+      '@saas/api-client':
+        specifier: workspace:*
+        version: link:../../../packages/api-client
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -253,6 +259,12 @@ importers:
       auth:
         specifier: 1.7.30
         version: 1.7.30(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5)(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  packages/api-client:
+    devDependencies:
       typescript:
         specifier: 7.0.2
         version: 7.0.2

@@ -4,6 +4,8 @@ import { toNodeHandler } from "better-auth/node";
 import type { Pool } from "pg";
 import { createAuth, createPool } from "./auth.ts";
 import type { Env } from "./env.ts";
+import { authorize, permissions, type Reply } from "./internal.ts";
+import type { Mailer } from "./mailer.ts";
 
 function json(res: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -35,15 +37,39 @@ async function isReady(pool: Pool): Promise<boolean> {
   }
 }
 
+const MAX_INTERNAL_BODY = 16 * 1024;
+
+/** Reads a small JSON body; undefined when it is missing, too large or malformed. */
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  if (!(req.headers["content-type"] ?? "").startsWith("application/json")) return undefined;
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_INTERNAL_BODY) return undefined;
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+const internalRoutes: Record<string, typeof authorize> = {
+  "/internal/authorize": authorize,
+  "/internal/permissions": permissions,
+};
+
 export interface AuthApp {
   server: Server;
   pool: Pool;
   close(): Promise<void>;
 }
 
-export function createApp(env: Env): AuthApp {
+export function createApp(env: Env, mailer?: Mailer): AuthApp {
   const pool = createPool(env);
-  const auth = createAuth(env, pool);
+  const auth = createAuth(env, pool, mailer);
   const authHandler = toNodeHandler(auth);
 
   const server = createServer(async (req, res) => {
@@ -60,8 +86,15 @@ export function createApp(env: Env): AuthApp {
         if (!hasServiceToken(req, env.internalServiceToken)) {
           json(res, 401, { reason: "service_token" });
         } else {
-          // /internal/authorize and /internal/permissions arrive in P1.
-          json(res, 404, { reason: "not_found" });
+          const handler = req.method === "POST" ? internalRoutes[path] : undefined;
+          if (!handler) {
+            json(res, 404, { reason: "not_found" });
+          } else {
+            const body = await readJson(req);
+            const reply: Reply =
+              body === undefined ? { status: 400, body: { reason: "bad_request" } } : await handler(auth, req, body);
+            json(res, reply.status, reply.body);
+          }
         }
       } else {
         json(res, 404, { reason: "not_found" });

@@ -35,6 +35,10 @@ app_origin() {
 export AUTH_PORT="${AUTH_PORT:-3001}"
 export MAILPIT_SMTP_PORT="${MAILPIT_SMTP_PORT:-1025}"
 export MAILPIT_UI_PORT="${MAILPIT_UI_PORT:-8025}"
+# Mail sink the auth service sends to (Mailpit's HTTP API). Set it to use a sink you run yourself;
+# then scripts/dev-start.sh does not start Mailpit.
+MAIL_SINK_URL_SET="${MAIL_SINK_URL:+yes}"
+export MAIL_SINK_URL="${MAIL_SINK_URL:-http://127.0.0.1:$MAILPIT_UI_PORT}"
 
 # Local ports per app: Spring and Vite.
 app_port() {
@@ -80,6 +84,7 @@ auth_env() {
   export INTERNAL_SERVICE_TOKEN_FILE="$SECRETS_DIR/internal_service_token"
   export PUBLIC_BASE_URL; PUBLIC_BASE_URL="$(app_origin account)"
   export AUTH_TRUSTED_ORIGINS="$origins"
+  export AUTH_COOKIE_DOMAIN="$PUBLIC_DOMAIN"
 }
 
 # Environment for the Spring apps (platform/*/src/main/resources/saas-*.yaml).

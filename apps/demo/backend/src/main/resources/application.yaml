@@ -11,3 +11,10 @@ saas:
     port: ${DEMO_PORT:8080}
   db:
     schema: demo
+  # The demo app has its own sign-in dialog; account functions live in the account app.
+  auth-gateway:
+    routes:
+      - "POST /sign-in/email"
+      - "POST /sign-out"
+      - "GET /get-session"
+      - "GET /organization/list"

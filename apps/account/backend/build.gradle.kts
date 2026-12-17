@@ -6,5 +6,6 @@ plugins {
 // organization admin. It has no business schema of its own.
 dependencies {
     implementation(project(":platform:security"))
+    testImplementation(project(":platform:testing"))
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
 }

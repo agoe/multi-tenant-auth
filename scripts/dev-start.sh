@@ -29,12 +29,13 @@ start() { # name, command...
   pids+=("$!")
 }
 
-if command -v mailpit >/dev/null; then
+if [ -z "$MAIL_SINK_URL_SET" ]; then
+  command -v mailpit >/dev/null || die "mailpit is not installed (https://mailpit.axllent.org/); or set MAIL_SINK_URL to a running sink"
   start mailpit mailpit --listen "127.0.0.1:$MAILPIT_UI_PORT" --smtp "127.0.0.1:$MAILPIT_SMTP_PORT"
   wait_for "http://127.0.0.1:$MAILPIT_UI_PORT/livez" 30 || die "mailpit did not start (see .dev/logs/mailpit.log)"
   echo "mail sink   http://127.0.0.1:$MAILPIT_UI_PORT"
 else
-  echo "mailpit not installed; the mail sink is needed from P1 on"
+  echo "mail sink   $MAIL_SINK_URL (external)"
 fi
 
 ( auth_env auth_runtime; cd "$ROOT_DIR/auth-service"; exec node src/server.ts ) >"$DEV_DIR/logs/auth.log" 2>&1 &

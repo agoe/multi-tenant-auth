@@ -53,7 +53,7 @@ tasks.withType<Test>().configureEach {
     outputs.upToDateWhen { false }
     outputs.cacheIf { false }
     // The throwaway database is created by scripts/test.sh, which passes these on.
-    listOf("DB_HOST", "DB_PORT", "DB_NAME", "SECRETS_DIR").forEach { name ->
+    listOf("DB_HOST", "DB_PORT", "DB_NAME", "SECRETS_DIR", "AUTH_SERVICE_URL", "TEST_PUBLIC_ORIGIN").forEach { name ->
         System.getenv(name)?.let { environment(name, it) }
     }
     testLogging {

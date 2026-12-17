@@ -33,3 +33,6 @@ management:
       group:
         readiness:
           include: readinessState
+
+# Auth gateway allowlist ("METHOD /path" under /api/auth). Empty here: each app lists exactly the
+# routes it needs in its own application.yaml (MULTI-APP.md).

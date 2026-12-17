@@ -10,6 +10,10 @@ export interface Env {
   trustedOrigins: string[];
   betterAuthSecret: string;
   internalServiceToken: string;
+  /** Parent domain the session cookie is set for, shared by every app (e.g. saas.localhost). */
+  cookieDomain: string;
+  /** Development mail sink (Mailpit HTTP send API). Mail is never dropped silently. */
+  mailSinkUrl: string;
   db: {
     host: string;
     port: number;
@@ -69,6 +73,32 @@ function trustedOrigins(src: Source, publicBaseUrl: string): string[] {
   return [...new Set([publicBaseUrl, ...listed])];
 }
 
+function cookieDomain(src: Source, origins: string[]): string {
+  const domain = required(src, "AUTH_COOKIE_DOMAIN").toLowerCase();
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)) {
+    throw new Error("AUTH_COOKIE_DOMAIN must be a domain name such as saas.localhost");
+  }
+  for (const origin of origins) {
+    const host = new URL(origin).hostname;
+    if (host !== domain && !host.endsWith(`.${domain}`)) {
+      throw new Error(`Origin ${origin} is not under AUTH_COOKIE_DOMAIN ${domain}`);
+    }
+  }
+  return domain;
+}
+
+function httpUrl(src: Source, name: string): string {
+  const raw = required(src, name);
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`${name} is not a URL`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(`${name} must be an http(s) URL`);
+  return url.origin;
+}
+
 export function loadEnv(src: Source = process.env): Env {
   const publicBaseUrl = httpsOrigin(src, "PUBLIC_BASE_URL");
   return {
@@ -76,6 +106,8 @@ export function loadEnv(src: Source = process.env): Env {
     port: src.AUTH_PORT ? port(src, "AUTH_PORT") : 3001,
     publicBaseUrl,
     trustedOrigins: trustedOrigins(src, publicBaseUrl),
+    cookieDomain: cookieDomain(src, trustedOrigins(src, publicBaseUrl)),
+    mailSinkUrl: httpUrl(src, "MAIL_SINK_URL"),
     betterAuthSecret: secretFile(src, "BETTER_AUTH_SECRET", 32),
     internalServiceToken: secretFile(src, "INTERNAL_SERVICE_TOKEN", 32),
     db: {
