@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { AuthApp } from "../src/app.ts";
-import { startApp, testEnv } from "./helpers.ts";
+import { randomIp, startApp, testEnv } from "./helpers.ts";
 
 const env = testEnv();
 let app: AuthApp;
@@ -26,7 +26,8 @@ test("readiness is up once the CLI migration has run", async () => {
 });
 
 test("Better Auth answers under /api/auth", async () => {
-  const res = await fetch(`${url}/api/auth/ok`);
+  // Spring sets X-Real-IP on every /api/auth request (AuthGatewayController).
+  const res = await fetch(`${url}/api/auth/ok`, { headers: { "x-real-ip": randomIp() } });
   assert.equal(res.status, 200);
 });
 

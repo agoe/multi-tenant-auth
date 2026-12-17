@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { statements } from "../src/auth.ts";
-import { clientAs, startHarness, uniqueEmail } from "./helpers.ts";
+import { clientAs, randomIp, startHarness, uniqueEmail } from "./helpers.ts";
 
 let h: Awaited<ReturnType<typeof startHarness>>;
 let owner: string; // cookie
@@ -22,7 +22,7 @@ async function createOrg(cookie: string, name: string): Promise<string> {
 }
 
 async function activeOrganization(cookie: string): Promise<string | null> {
-  const res = await fetch(`${h.url}/api/auth/get-session`, { headers: { cookie } });
+  const res = await fetch(`${h.url}/api/auth/get-session`, { headers: { cookie, "x-real-ip": randomIp() } });
   const body = (await res.json()) as { session: { activeOrganizationId: string | null } };
   return body.session.activeOrganizationId;
 }

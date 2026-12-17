@@ -65,7 +65,10 @@ export async function startHarness() {
     const signUp = await post("/sign-up/email", { email, password, name: email.split("@")[0] });
     if (signUp.status !== 200) throw new Error(`sign-up ${signUp.status}: ${await signUp.text()}`);
     const link = new URL(sink.linkFor(email, "Verify"));
-    const verify = await fetch(`${url}${link.pathname}${link.search}`, { redirect: "manual" });
+    const verify = await fetch(`${url}${link.pathname}${link.search}`, {
+      redirect: "manual",
+      headers: { "x-real-ip": randomIp() },
+    });
     if (verify.status >= 400) throw new Error(`verify ${verify.status}`);
     const signIn = await post("/sign-in/email", { email, password });
     if (signIn.status !== 200) throw new Error(`sign-in ${signIn.status}: ${await signIn.text()}`);
@@ -98,7 +101,8 @@ export async function startHarness() {
   };
 }
 
-function randomIp(): string {
+/** A random client address, as Spring sets in X-Real-IP for every /api/auth request. */
+export function randomIp(): string {
   const b = randomBytes(3);
   return `10.${b[0]}.${b[1]}.${b[2]}`;
 }
