@@ -29,7 +29,7 @@
 **Deviations and notes:**
 - Hibernate `ddl-auto=update` instead of Flyway (owner decision). It never drops, but it also cannot rename columns or change types; such changes need manual SQL until Flyway is introduced.
 - nginx listens on 8443 by default (443 needs root on Linux); set `PUBLIC_PORT=443` to match production exactly. Cookies and origin behaviour are the same on any HTTPS port.
-- The Gradle wrapper has no `distributionSha256Sum` yet: the build container could not reach downloads.gradle.org, so the 9.9.4 checksum could not be fetched, and the build was verified with Gradle 8.14.3. Run `./gradlew --version` once locally and add the checksum.
+- The build and tests are verified with the Gradle 9.9.4 wrapper. The dependency locks, including `build-logic/gradle.lockfile`, were written by 9.9.4. After a Gradle upgrade, refresh them with `(cd build-logic && ../gradlew dependencies --write-locks)` and `./gradlew resolveAndLockAll --write-locks`, because `kotlin-dsl` pulls in the Kotlin version embedded in Gradle.
 - The auth schema has all organization-plugin tables (including `organizationRole`) already; email verification, reset and invitations come with the mail sink in P1.
 - `/api/health` (nginx → Spring readiness) is the only public health route; actuator stays on 127.0.0.1.
 
