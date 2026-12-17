@@ -320,8 +320,13 @@ function InvitationSignUp({ invitationId, email, onSignedUp }: { invitationId: s
   return (
     <form onSubmit={onSubmit}>
       <p>Create your account for {email}:</p>
+      {/* The email field tells password managers which username to save with the password;
+          without it they store the name as the username. */}
       <label>
-        Name <input name="name" required autoComplete="name" maxLength={100} />
+        Email <input name="email" type="email" value={email} readOnly autoComplete="username" />
+      </label>
+      <label>
+        Name (shown to other members) <input name="name" required autoComplete="name" maxLength={100} />
       </label>
       <label>
         Password <input name="password" type="password" required minLength={8} autoComplete="new-password" />
