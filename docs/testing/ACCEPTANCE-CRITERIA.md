@@ -1,26 +1,30 @@
 # Acceptance criteria
 
-All pending. Use JUnit/Spring integration tests and auth service tests (Vitest or node:test) against real PostgreSQL, Playwright and axe.
+Checked items were executed in the build container; see PROJECT-STATUS for dates and results. Untested items stay open. Use JUnit/Spring integration tests and auth service tests (Vitest or node:test) against real PostgreSQL, Playwright and axe.
 
 **Test database (owner decision 2026-12-17):** no Testcontainers, no Docker. The test harness creates a throwaway database on the local PostgreSQL install per run (for example `saas_test_<run id>`), applies the same setup script and Better Auth CLI migration (the Spring tests run the Hibernate schema-update step themselves), runs the tests with the runtime roles, and drops the database afterwards (also cleaning up leftovers from aborted runs by prefix). The harness only ever drops databases with the test prefix, never the development database. CI needs a PostgreSQL service of the same major version. Spring and auth-service tests share the run's database. Record commands and actual outcomes in PROJECT-STATUS.
 
 ## Foundation (P0)
-- [ ] Clean reproducible build and startup from an empty checkout; restart and re-running migrations preserve data.
-- [ ] Runtime database roles cannot run DDL or read the other service's schema.
+- [x] Clean reproducible build and startup from an empty checkout; restart and re-running migrations preserve data.
+- [x] Runtime database roles cannot run DDL or read the other service's schema.
+- [x] Each app's runtime role cannot read `auth` or another app's schema.
 
 ## Authentication and gateway (P1, P3)
-- [ ] Register, verify email, login, logout, session expiry and password reset using the mail sink.
-- [ ] Spring rejects forged or expired sessions, missing CSRF tokens, disallowed auth routes and untrusted origins.
-- [ ] `/internal/*` is unreachable from the browser and rejects calls without the service token.
-- [ ] Spoofed `X-Forwarded-For` or `X-Real-IP` from the browser does not change the IP Better Auth rate-limits on.
-- [ ] Auth outage returns 503 and fails closed; no credentials, cookies or tokens in logs.
-- [ ] `/internal/permissions` matches `/internal/authorize` for every vocabulary pair; hidden actions are still denied when called directly.
-- [ ] Per-request authorization latency p50/p95 recorded.
+- [x] Register, verify email, login, logout and password reset using the mail sink (P1). Session expiry: pending.
+- [x] Spring rejects forged sessions, missing CSRF tokens, disallowed auth routes and untrusted origins (P1).
+- [ ] Expired sessions are rejected (needs a short session lifetime in a test profile).
+- [x] `/internal/*` is unreachable from the browser and rejects calls without the service token.
+- [x] Spoofed `X-Forwarded-For` or `X-Real-IP` from the browser does not change the IP Better Auth rate-limits on.
+- [x] Auth outage returns 503 and fails closed (P1). No credentials in logs: no request logging exists; log tests in P3.
+- [x] `/internal/permissions` matches `/internal/authorize` for every vocabulary pair; hidden actions are still denied when called directly.
+- [x] Per-request authorization latency p50/p95 recorded.
+- [x] Shared session: signed in through one app, the user is signed in in every app; sign-out in any app ends it everywhere; each app's CSRF cookie stays on its own host.
+- [x] Only the account app forwards sign-up, verification, reset and account administration routes; email links open the account app.
 
 ## Organizations and roles (P2)
 - [ ] Two organizations; the same user belongs to both with different roles.
 - [ ] Permission is evaluated for the organization in the URL, not the session's active organization; authorizing does not change the active organization.
-- [ ] Non-member gets 403, not 401.
+- [x] Non-member gets 403, not 401.
 - [ ] Invite, accept; reject expired, reused or wrong-identity invitations; unverified email cannot accept.
 - [ ] Create, edit, assign and revoke custom roles; deny unauthorized role management and privilege escalation in both create and update; last owner protected; pre-defined roles cannot be deleted.
 - [ ] Membership and role revocation take effect on the next request.

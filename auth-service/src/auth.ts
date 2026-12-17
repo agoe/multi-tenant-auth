@@ -4,6 +4,7 @@ import { createAccessControl } from "better-auth/plugins/access";
 import { adminAc, defaultStatements, memberAc, ownerAc } from "better-auth/plugins/organization/access";
 import { Pool } from "pg";
 import type { Env } from "./env.ts";
+import { createMailer, type Mailer } from "./mailer.ts";
 
 /** Static permission vocabulary. Dynamic roles per organization are stored by Better Auth. */
 const crud = ["read", "create", "update", "delete"] as const;
@@ -28,19 +29,36 @@ export function createPool(env: Env): Pool {
   });
 }
 
-export function createAuth(env: Env, pool: Pool = createPool(env)) {
+export function createAuth(env: Env, pool: Pool = createPool(env), mailer: Mailer = createMailer(env)) {
   return betterAuth({
     database: pool,
     secret: env.betterAuthSecret,
     baseURL: env.publicBaseUrl,
-    trustedOrigins: [env.publicBaseUrl],
+    trustedOrigins: env.trustedOrigins,
     telemetry: { enabled: false },
-    // P1 adds email verification and password reset through the mail sink.
-    emailAndPassword: { enabled: true },
+    // Verification and reset links point at baseURL, the account app (MULTI-APP).
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: true,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }) => {
+        await mailer({ to: user.email, subject: "Reset your password", text: `Reset your password: ${url}` });
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      sendVerificationEmail: async ({ user, url }) => {
+        await mailer({ to: user.email, subject: "Verify your email address", text: `Verify your email address: ${url}` });
+      },
+    },
     // cookieCache deliberately not enabled: revocation must take effect on the next request.
     session: {},
     rateLimit: { enabled: true },
-    advanced: { ipAddress: { ipAddressHeaders: ["x-real-ip"] } },
+    advanced: {
+      ipAddress: { ipAddressHeaders: ["x-real-ip"] },
+      // One login session for every app: the cookie is set for the shared parent domain.
+      crossSubDomainCookies: { enabled: true, domain: env.cookieDomain },
+    },
     plugins: [
       organization({
         ac,

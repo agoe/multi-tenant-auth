@@ -3,11 +3,11 @@
 Decision (2026-12-17, owner): **React + TypeScript + TSX**, chosen for typed props, generics, composition, refactoring and reusable forms. Vite builds static assets that Spring serves; there is no Node runtime in production. React owns the DOM and form state. Features and behaviour follow the functional reference [modern-spring-ui](MODERN-SPRING-UI.md).
 
 ## Development workflow
-Developers open the same HTTPS origin as production (for example `https://app.localhost` through the local Nginx). Nginx routes `/api/*` to Spring and everything else to the Vite dev server (with HMR over the same origin), so cookies, CSRF and Origin behave as in production. Production builds are copied into Spring's static resources.
+Developers open the same HTTPS origin as production (for example `https://demo.saas.localhost:8443` through the local Nginx, one host name per app). Nginx routes `/api/*` to Spring and everything else to the Vite dev server (with HMR over the same origin), so cookies, CSRF and Origin behave as in production. Production builds are copied into Spring's static resources.
 
 ## Structure
 ```
-frontend/src/
+apps/<app>/frontend/src/
   api/          # typed REST client, CSRF header, error contract (status policy, 422 field errors)
   auth/         # session and organization context, effective permissions
   components/ui/
@@ -18,7 +18,7 @@ frontend/src/
   features/projects/
   routes/       # /o/{orgId}/... client routes, URL-driven nested state
 ```
-P1 builds a minimal unstyled shell (sign up, sign in, sign out, ping); P2 adds the invitation acceptance route `/invitations/{id}`. Styling and widget libraries wait for the P5 evaluation.
+P1 built minimal unstyled shells: the account app (sign up, verification landing, sign in, forgot/reset password, create organization) and the demo app (own sign-in, organizations, ping, sign out), on the shared `packages/api-client`. They switch on the pathname; the router is chosen with P2's organization routes. P2 adds the invitation acceptance route `/invitations/{id}` in the account app. Styling and widget libraries wait for the P5 evaluation.
 
 ## Component layer: open evaluation (P5)
 **Question:** are daisyUI styling plus our own typed React components enough, or do we need a behaviour library such as Preline, accepting its friction with React? Nothing is preselected. Preline is the named candidate to evaluate.

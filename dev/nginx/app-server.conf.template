@@ -1,0 +1,39 @@
+# One app on its own host name. Placeholders: @DEV_DIR@ @HOST@ @PUBLIC_PORT@ @APP_PORT@ @VITE_PORT@
+server {
+  listen 127.0.0.1:@PUBLIC_PORT@ ssl;
+  server_name @HOST@;
+
+  ssl_certificate     @DEV_DIR@/tls/cert.pem;
+  ssl_certificate_key @DEV_DIR@/tls/key.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+
+  add_header Strict-Transport-Security "max-age=31536000" always;
+
+  # nginx is the only trusted proxy: it overwrites the forwarding headers (SPRING-SECURITY).
+  proxy_set_header Host              $host;
+  proxy_set_header X-Forwarded-For   $remote_addr;
+  proxy_set_header X-Forwarded-Proto https;
+  proxy_set_header X-Forwarded-Host  $host:$server_port;
+  proxy_set_header X-Forwarded-Port  $server_port;
+  proxy_set_header X-Real-IP         "";
+  proxy_set_header Forwarded         "";
+
+  # Actuator stays private (127.0.0.1 only); the SPA gets readiness only.
+  location = /api/health {
+    proxy_pass http://127.0.0.1:@APP_PORT@/actuator/health/readiness;
+  }
+  location /actuator/ {
+    return 404;
+  }
+  location /api/ {
+    proxy_pass http://127.0.0.1:@APP_PORT@;
+  }
+
+  # Development: everything else, HMR included, goes to this app's Vite dev server.
+  location / {
+    proxy_pass http://127.0.0.1:@VITE_PORT@;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+  }
+}

@@ -1,6 +1,6 @@
 # Multi-tenancy and persistence
 
-Shared `app` schema with a mandatory `organization_id` on every tenant-owned row. The `auth` schema is owned exclusively by Better Auth; there are no foreign keys across schemas. Spring stores Better Auth user and organization IDs as plain text references.
+One business schema per app (for example `demo`; see [Multi-app](MULTI-APP.md)) with a mandatory `organization_id` on every tenant-owned row. The `auth` schema is owned exclusively by Better Auth; there are no foreign keys across schemas. Spring stores Better Auth user and organization IDs as plain text references.
 
 ## Schema management
 Owner decision 2026-12-17: plain Hibernate schema maintenance for the start, no Flyway. `scripts/db-migrate.sh app` runs Spring once with profile `schema-update`: the app migration role, `ddl-auto=update`, no web server. It only adds missing tables and columns; it never drops, and it does not rename or change column types (those need manual SQL until Flyway is introduced). The runtime uses the app runtime role with `ddl-auto=validate`, so a missing schema step fails startup. Never `create` or `create-drop` against a persistent database.

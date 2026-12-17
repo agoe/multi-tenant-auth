@@ -11,7 +11,7 @@ flowchart TD
  N --> S[Spring Boot: static assets, REST, auth gateway]
  S -->|Allowlisted public auth routes, forwarded| A[Private Better Auth Node service]
  S -->|/internal/authorize, /internal/permissions, service token| A
- S --> D[(PostgreSQL schema app)]
+ S --> D[(PostgreSQL schema per app, e.g. demo)]
  A --> E[(PostgreSQL schema auth)]
 ```
 
@@ -28,6 +28,7 @@ flowchart TD
 - **Business IDs:** application-assigned, immutable 24-hex ObjectId strings, the same convention as modern-spring-ui (owner decision 2026-12-17).
 - Sample domain: tenant-owned customers and projects, with read/create/update/delete permissions and optimistic locking.
 - Local development uses an existing local PostgreSQL install, no Docker; all services run as local processes behind a local Nginx with TLS; automated tests use a throwaway database per run on the same install, so cookies, CSRF and origin behaviour match production.
+- **Several apps, one identity** (owner decision 2026-12-17): apps on subdomains share one login session through a parent-domain cookie and one Better Auth service. Each app has its own sign-in dialog; a central account app owns sign-up, verification, recovery and account administration. Monorepo with a Gradle multi-project build: `build-logic`, `platform/*`, `apps/<name>`. See [Multi-app](architecture/MULTI-APP.md).
 - Teams deferred until core acceptance; migration of the existing SaaS is a separate initiative.
 
 ## Detailed design
@@ -39,6 +40,7 @@ flowchart TD
 | [Review changes](REVIEW-CHANGES.md) | What each revision changed and why; verified vendor facts |
 | [Auth service](architecture/AUTH-SERVICE.md) | Better Auth, PostgreSQL, roles, internal authorize |
 | [Spring Security](architecture/SPRING-SECURITY.md) | Gateway, headers, CSRF, request lifecycle |
+| [Multi-app](architecture/MULTI-APP.md) | Several apps, shared session, account app, repository layout |
 | [Multi-tenancy](architecture/MULTI-TENANCY.md) | Persistence and isolation |
 | [Frontend](architecture/FRONTEND.md) | React structure, forms, component spike, dev workflow |
 | [modern-spring-ui](architecture/MODERN-SPRING-UI.md) | Functional reference: features and behaviour to implement |

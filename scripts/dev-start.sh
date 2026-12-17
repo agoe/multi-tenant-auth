@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts the local development stack as processes, in order, each gated by its health check:
-#   mail sink (Mailpit, if installed) -> auth service -> Spring -> Vite -> nginx (TLS).
+#   mail sink (Mailpit, if installed) -> auth service -> per app: Spring, Vite -> nginx (TLS).
+# Every app is served at https://<app>.<PUBLIC_DOMAIN>:<PUBLIC_PORT>.
 # Prerequisites, once: scripts/dev-secrets.sh, scripts/db-setup.sh, scripts/db-migrate.sh.
 # The stack never migrates on startup. Stop everything with Ctrl-C; logs are in .dev/logs/.
 set -euo pipefail
@@ -28,12 +29,13 @@ start() { # name, command...
   pids+=("$!")
 }
 
-if command -v mailpit >/dev/null; then
+if [ -z "$MAIL_SINK_URL_SET" ]; then
+  command -v mailpit >/dev/null || die "mailpit is not installed (https://mailpit.axllent.org/); or set MAIL_SINK_URL to a running sink"
   start mailpit mailpit --listen "127.0.0.1:$MAILPIT_UI_PORT" --smtp "127.0.0.1:$MAILPIT_SMTP_PORT"
   wait_for "http://127.0.0.1:$MAILPIT_UI_PORT/livez" 30 || die "mailpit did not start (see .dev/logs/mailpit.log)"
   echo "mail sink   http://127.0.0.1:$MAILPIT_UI_PORT"
 else
-  echo "mailpit not installed; the mail sink is needed from P1 on"
+  echo "mail sink   $MAIL_SINK_URL (external)"
 fi
 
 ( auth_env auth_runtime; cd "$ROOT_DIR/auth-service"; exec node src/server.ts ) >"$DEV_DIR/logs/auth.log" 2>&1 &
@@ -41,28 +43,40 @@ pids+=("$!")
 wait_for "http://127.0.0.1:$AUTH_PORT/health/ready" 30 || die "auth service not ready (see .dev/logs/auth.log; did you run db-migrate.sh?)"
 echo "auth        http://127.0.0.1:$AUTH_PORT (private)"
 
-echo "building Spring"
-( cd "$ROOT_DIR/backend" && $GRADLE --quiet bootJar ) || die "Spring build failed"
-( app_env; exec java -jar "$ROOT_DIR/backend/build/libs/app.jar" ) >"$DEV_DIR/logs/app.log" 2>&1 &
-pids+=("$!")
-wait_for "http://127.0.0.1:$APP_PORT/actuator/health/readiness" 180 || die "Spring not ready (see .dev/logs/app.log)"
-echo "spring      http://127.0.0.1:$APP_PORT (private)"
+echo "building Spring apps"
+( cd "$ROOT_DIR" && $GRADLE --quiet bootJar ) || die "Spring build failed"
 
-( cd "$ROOT_DIR/frontend"; exec node_modules/.bin/vite ) >"$DEV_DIR/logs/vite.log" 2>&1 &
-pids+=("$!")
-wait_for "http://127.0.0.1:$VITE_PORT/" 60 || die "Vite not ready (see .dev/logs/vite.log)"
+rm -rf "$DEV_DIR/nginx-apps" && mkdir -p "$DEV_DIR/nginx-apps"
+for app in $APPS; do
+  port="$(app_port "$app")" vport="$(vite_port "$app")" host="$(app_host "$app")"
 
-sed -e "s|@DEV_DIR@|$DEV_DIR|g" -e "s|@PUBLIC_HOST@|$PUBLIC_HOST|g" -e "s|@PUBLIC_PORT@|$PUBLIC_PORT|g" \
-    -e "s|@APP_PORT@|$APP_PORT|g" -e "s|@VITE_PORT@|$VITE_PORT|g" \
+  ( app_env; exec java -jar "$ROOT_DIR/apps/$app/backend/build/libs/app.jar" ) >"$DEV_DIR/logs/$app-spring.log" 2>&1 &
+  pids+=("$!")
+  wait_for "http://127.0.0.1:$port/actuator/health/readiness" 180 || die "$app Spring not ready (see .dev/logs/$app-spring.log)"
+  echo "$app spring  http://127.0.0.1:$port (private)"
+
+  ( cd "$ROOT_DIR/apps/$app/frontend"; PUBLIC_HOST="$host" VITE_PORT="$vport" exec node_modules/.bin/vite ) \
+    >"$DEV_DIR/logs/$app-vite.log" 2>&1 &
+  pids+=("$!")
+  wait_for "http://127.0.0.1:$vport/" 60 || die "$app Vite not ready (see .dev/logs/$app-vite.log)"
+
+  sed -e "s|@DEV_DIR@|$DEV_DIR|g" -e "s|@HOST@|$host|g" -e "s|@PUBLIC_PORT@|$PUBLIC_PORT|g" \
+      -e "s|@APP_PORT@|$port|g" -e "s|@VITE_PORT@|$vport|g" \
+      "$ROOT_DIR/dev/nginx/app-server.conf.template" > "$DEV_DIR/nginx-apps/$app.conf"
+done
+
+sed -e "s|@DEV_DIR@|$DEV_DIR|g" -e "s|@PUBLIC_PORT@|$PUBLIC_PORT|g" \
     "$ROOT_DIR/dev/nginx/nginx.conf.template" > "$DEV_DIR/nginx.conf"
 nginx_args=(-e "$DEV_DIR/logs/nginx-error.log" -c "$DEV_DIR/nginx.conf" -p "$DEV_DIR")
 nginx -t -q "${nginx_args[@]}"
 start nginx nginx "${nginx_args[@]}"
 sleep 1
-curl -fsS -o /dev/null --resolve "$PUBLIC_HOST:$PUBLIC_PORT:127.0.0.1" -k "$PUBLIC_BASE_URL/api/health" \
-  || die "nginx not serving $PUBLIC_BASE_URL (see .dev/logs/nginx-error.log)"
+for app in $APPS; do
+  curl -fsS -o /dev/null --resolve "$(app_host "$app"):$PUBLIC_PORT:127.0.0.1" -k "$(app_origin "$app")/api/health" \
+    || die "nginx not serving $(app_origin "$app") (see .dev/logs/nginx-error.log)"
+  echo "ready       $(app_origin "$app")"
+done
 
-echo "ready       $PUBLIC_BASE_URL"
 # Watch the processes; works with the bash 3.2 that ships with macOS (no wait -n).
 all_running() {
   local pid

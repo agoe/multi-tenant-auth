@@ -3,7 +3,7 @@
 The browser talks same-origin HTTPS to Nginx; Nginx proxies everything to Spring. Session cookies are HttpOnly, Secure and set by Better Auth (`__Secure-` prefix under HTTPS). Spring is the only caller of the auth service.
 
 ## Auth gateway
-Spring forwards an explicit allowlist of `(method, path)` pairs under `/api/auth/*` to a fixed upstream URL, for example sign-up, sign-in, sign-out, get-session, verify-email, request and reset password, and the organization and invitation endpoints the SPA needs. Everything else is 404. `/internal/*` is never forwarded.
+Spring forwards an explicit allowlist of `(method, path)` pairs under `/api/auth/*` to a fixed upstream URL. Each app lists its own pairs in `saas.auth-gateway.routes` (implementation: `platform/security` `AuthGatewayController`); the account app forwards the account routes, other apps only sign-in, sign-out, get-session and what their UI needs ([MULTI-APP](MULTI-APP.md)). Everything else is 404. `/internal/*` is never forwarded.
 - Bounded body size, connect and read timeouts, no redirect following.
 - Preserve status codes and every `Set-Cookie` header; forward the `Cookie` and `Origin` headers unchanged.
 - Never log cookies, bodies or Authorization headers.
@@ -16,11 +16,11 @@ The r1 rule "do not trust browser-supplied forwarding headers" left Better Auth 
 4. `Origin` is passed through; Better Auth checks it against `trustedOrigins`.
 
 ## CSRF
-Spring Security's SPA CSRF support (`csrf { spa() }`, Spring Security 7) protects all state-changing requests, including forwarded auth routes such as sign-in. The SPA reads the token from the CSRF cookie and sends the header. No blanket exemptions. Better Auth's own origin check stays enabled as a second layer.
+Spring Security's SPA CSRF support (`csrf { it.spa() }`, Spring Security 7; the 7.2 Kotlin DSL has no `spa()`) protects all state-changing requests, including forwarded auth routes such as sign-in. `GET /api/csrf` makes Spring issue the `XSRF-TOKEN` cookie (host-only, per app); the SPA echoes the cookie value in `X-XSRF-TOKEN` (`packages/api-client`). No blanket exemptions. Better Auth's own origin check stays enabled as a second layer.
 
 ## Request lifecycle (business endpoints)
 1. Route `/api/organizations/{orgId}/...` declares the required permission, for example `customer:update`.
-2. A filter or `AuthorizationManager` calls `POST /internal/authorize` with the forwarded cookie, the service token, `orgId` and the permission. Spring MVC, blocking `RestClient`, no caching of positive or negative results.
+2. `TenantAuthorizationInterceptor` (handlers declare `@RequiresPermission(resource, action)`; a handler without it is refused) calls `POST /internal/authorize` with the forwarded cookie, the service token, `orgId` and the permission. Spring MVC, blocking `RestClient`, no caching of positive or negative results.
 3. Map the result: no session → 401; `not_member` or `missing_permission` → 403; timeout, connection failure or 5xx → 503; malformed response → 503 and alert. Fail closed in every unhandled case.
 4. On success, build a request-scoped `TenantPrincipal(userId, organizationId, permissions)` where `organizationId` comes from the route that was authorized, never from the body or the session's active organization.
 5. Services and repositories enforce resource ownership; a resource from another tenant is 404 (see [Multi-tenancy](MULTI-TENANCY.md)).

@@ -1,0 +1,38 @@
+# Shared defaults for every app. Each app's application.yaml imports this file and sets the
+# saas.* values below. Secrets are files in SECRETS_DIR, read through a config tree; startup
+# fails if a referenced secret or variable is missing.
+spring:
+  config:
+    import: "configtree:${SECRETS_DIR}/"
+  autoconfigure:
+    exclude:
+      # No Spring login; Better Auth owns users and sessions.
+      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+
+server:
+  address: 127.0.0.1
+  port: ${saas.server.port}
+  forward-headers-strategy: native
+  shutdown: graceful
+
+saas:
+  auth-service:
+    url: "${AUTH_SERVICE_URL:http://127.0.0.1:3001}"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-components: always
+      show-details: never
+      group:
+        readiness:
+          include: readinessState
+
+# Auth gateway allowlist ("METHOD /path" under /api/auth). Empty here: each app lists exactly the
+# routes it needs in its own application.yaml (MULTI-APP.md).

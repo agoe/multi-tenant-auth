@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { startApp, clientAs, testEnv } from "./helpers.ts";
+import { clientAs, startHarness, testEnv, uniqueEmail } from "./helpers.ts";
 
 const env = testEnv();
 const secretsDir = process.env.SECRETS_DIR ?? "";
@@ -24,7 +24,7 @@ for (const sql of [
   'ALTER TABLE auth."user" ADD COLUMN ddl_probe int',
   'DROP TABLE auth."user"',
   "TRUNCATE auth.session",
-  "SELECT 1 FROM app.probe_record",
+  "SELECT 1 FROM demo.probe_record",
 ]) {
   test(`auth_runtime is denied: ${sql}`, () => expectDenied(sql));
 }
@@ -39,27 +39,11 @@ test("auth_runtime has no elevated role attributes", async () => {
   assert.deepEqual(Object.values(rows[0]), [false, false, false, false, false]);
 });
 
-const origin = env.publicBaseUrl;
-const user = { email: `p0-${Date.now()}@example.test`, password: "correct horse battery staple", name: "P0" };
-
-async function signIn(url: string): Promise<number> {
-  const res = await fetch(`${url}/api/auth/sign-in/email`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin },
-    body: JSON.stringify({ email: user.email, password: user.password }),
-  });
-  return res.status;
-}
-
 test("restart and re-running the CLI migration preserve auth data", async () => {
-  let { app, url } = await startApp(env);
-  const signUp = await fetch(`${url}/api/auth/sign-up/email`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin },
-    body: JSON.stringify(user),
-  });
-  assert.equal(signUp.status, 200, await signUp.text());
-  await app.close();
+  let harness = await startHarness();
+  const email = uniqueEmail("p0");
+  await harness.verifiedUser(email);
+  await harness.close();
 
   // Re-run the migration exactly as scripts/db-migrate.sh does, with the migration role.
   const out = execFileSync("node_modules/.bin/auth", ["migrate", "--config", "src/auth-cli.ts", "--yes"], {
@@ -72,10 +56,11 @@ test("restart and re-running the CLI migration preserve auth data", async () => 
   });
   assert.match(out, /No migrations needed/);
 
-  ({ app, url } = await startApp(env));
+  harness = await startHarness();
   try {
-    assert.equal(await signIn(url), 200);
+    const res = await harness.post("/sign-in/email", { email, password: "correct horse battery staple" });
+    assert.equal(res.status, 200);
   } finally {
-    await app.close();
+    await harness.close();
   }
 });

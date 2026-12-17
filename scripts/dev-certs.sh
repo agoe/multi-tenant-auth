@@ -1,20 +1,30 @@
 #!/usr/bin/env bash
-# Creates the local TLS certificate for PUBLIC_HOST in .dev/tls/ if missing.
-# Uses mkcert when installed (locally trusted CA); otherwise a self-signed certificate
-# that you need to trust once in your browser or keychain.
+# Creates the local TLS certificate for every app host (<app>.<PUBLIC_DOMAIN>) in .dev/tls/.
+# Re-creates it when the host list changes. Uses mkcert when installed (locally trusted CA);
+# otherwise a self-signed certificate that you need to trust once in your browser or keychain.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
 dir="$DEV_DIR/tls"
 mkdir -p "$dir"
-[ -s "$dir/cert.pem" ] && [ -s "$dir/key.pem" ] && exit 0
+hosts=""
+for app in $APPS; do hosts="$hosts $(app_host "$app")"; done
+hosts="${hosts# }"
+
+if [ -s "$dir/cert.pem" ] && [ -s "$dir/key.pem" ] && [ "$(cat "$dir/hosts" 2>/dev/null)" = "$hosts" ]; then
+  exit 0
+fi
 
 if command -v mkcert >/dev/null; then
-  mkcert -cert-file "$dir/cert.pem" -key-file "$dir/key.pem" "$PUBLIC_HOST"
+  # shellcheck disable=SC2086
+  mkcert -cert-file "$dir/cert.pem" -key-file "$dir/key.pem" $hosts
 else
+  san=""
+  for h in $hosts; do san="${san:+$san,}DNS:$h"; done
   umask 077
   openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
     -keyout "$dir/key.pem" -out "$dir/cert.pem" \
-    -subj "/CN=$PUBLIC_HOST" -addext "subjectAltName=DNS:$PUBLIC_HOST" 2>/dev/null
-  echo "created a self-signed certificate for $PUBLIC_HOST in $dir (install mkcert for a trusted one)"
+    -subj "/CN=${hosts%% *}" -addext "subjectAltName=$san" 2>/dev/null
+  echo "created a self-signed certificate for $hosts in $dir (install mkcert for a trusted one)"
 fi
+echo "$hosts" > "$dir/hosts"
