@@ -103,7 +103,8 @@ test("a member of several organizations picks one, and switches in the header", 
   expect(await signIn(page, SEED.owner, SEED.password)).toBe(200);
   await expect(page.getByRole("heading", { name: "Choose an organization" })).toBeVisible();
   const picker = page.getByRole("list", { name: "Organizations" });
-  await expect(picker.getByRole("button")).toHaveCount(2);
+  // The seed guarantees these two; a dev database may hold more memberships of this user.
+  await expect(picker.getByRole("button", { name: "Test Organization", exact: true })).toBeVisible();
   await picker.getByRole("button", { name: "Second Organization" }).click();
   await expect(page).toHaveURL(`${DEMO}/o/second-org`);
   await expect(page.getByRole("heading", { name: "Second Organization" })).toBeVisible();
