@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs all automated tests against a throwaway database on the local PostgreSQL install.
 #   1. Drops leftover saas_test_* databases from aborted runs (only that prefix, never anything else).
-#   2. Creates saas_test_<run id> with db/setup.sql, runs the auth CLI migration.
-#   3. Runs auth-service tests (node:test), frontend typecheck, backend tests (JUnit).
+#   2. Creates saas_test_<run id> with the setup scripts, runs the auth CLI migration.
+#   3. Runs auth-service tests (node:test), frontend typechecks, Spring tests of every module (JUnit).
+#      The Spring tests run the Hibernate schema-update step themselves.
 #   4. Drops the run's database, also on failure.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -28,8 +29,8 @@ echo "== test database $DB_NAME"
 echo "== auth-service tests"
 ( auth_env auth_runtime; cd "$ROOT_DIR/auth-service" && pnpm --silent test )
 
-echo "== frontend typecheck"
-( cd "$ROOT_DIR/frontend" && pnpm --silent typecheck )
+echo "== frontend typechecks"
+for app in $APPS; do ( cd "$ROOT_DIR/apps/$app/frontend" && pnpm --silent typecheck ); done
 
-echo "== backend tests"
-( app_env; cd "$ROOT_DIR/backend" && $GRADLE test )
+echo "== Spring tests"
+( app_env; cd "$ROOT_DIR" && $GRADLE test )

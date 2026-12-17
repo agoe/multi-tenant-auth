@@ -3,11 +3,11 @@
 Decision (2026-12-17, owner): **React + TypeScript + TSX**, chosen for typed props, generics, composition, refactoring and reusable forms. Vite builds static assets that Spring serves; there is no Node runtime in production. React owns the DOM and form state. Features and behaviour follow the functional reference [modern-spring-ui](MODERN-SPRING-UI.md).
 
 ## Development workflow
-Developers open the same HTTPS origin as production (for example `https://app.localhost` through the local Nginx). Nginx routes `/api/*` to Spring and everything else to the Vite dev server (with HMR over the same origin), so cookies, CSRF and Origin behave as in production. Production builds are copied into Spring's static resources.
+Developers open the same HTTPS origin as production (for example `https://demo.saas.localhost:8443` through the local Nginx, one host name per app). Nginx routes `/api/*` to Spring and everything else to the Vite dev server (with HMR over the same origin), so cookies, CSRF and Origin behave as in production. Production builds are copied into Spring's static resources.
 
 ## Structure
 ```
-frontend/src/
+apps/<app>/frontend/src/
   api/          # typed REST client, CSRF header, error contract (status policy, 422 field errors)
   auth/         # session and organization context, effective permissions
   components/ui/

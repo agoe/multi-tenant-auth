@@ -30,8 +30,8 @@ const env = loadValidatedEnv(); // fail at startup on missing or malformed value
 export const auth = betterAuth({
   database: new Pool({ connectionString: env.AUTH_DATABASE_URL, options: "-c search_path=auth" }),
   secret: env.BETTER_AUTH_SECRET,
-  baseURL: env.PUBLIC_BASE_URL,             // the public https origin served by Nginx
-  trustedOrigins: [env.PUBLIC_BASE_URL],
+  baseURL: env.PUBLIC_BASE_URL,             // the central account app; email links open it (MULTI-APP)
+  trustedOrigins: env.trustedOrigins,       // every app origin (AUTH_TRUSTED_ORIGINS)
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,

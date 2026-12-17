@@ -4,7 +4,10 @@ import { readFileSync } from "node:fs";
 export interface Env {
   host: string;
   port: number;
+  /** Better Auth's baseURL: the central account app, which links in emails point to. */
   publicBaseUrl: string;
+  /** Every app origin that may call the auth routes (all share the session cookie). */
+  trustedOrigins: string[];
   betterAuthSecret: string;
   internalServiceToken: string;
   db: {
@@ -44,8 +47,7 @@ function port(src: Source, name: string): number {
   return value;
 }
 
-function httpsOrigin(src: Source, name: string): string {
-  const raw = required(src, name);
+function httpsOrigin(src: Source, name: string, raw: string = required(src, name)): string {
   let url: URL;
   try {
     url = new URL(raw);
@@ -58,11 +60,22 @@ function httpsOrigin(src: Source, name: string): string {
   return url.origin;
 }
 
+function trustedOrigins(src: Source, publicBaseUrl: string): string[] {
+  const listed = (src.AUTH_TRUSTED_ORIGINS ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0)
+    .map((value) => httpsOrigin(src, "AUTH_TRUSTED_ORIGINS", value));
+  return [...new Set([publicBaseUrl, ...listed])];
+}
+
 export function loadEnv(src: Source = process.env): Env {
+  const publicBaseUrl = httpsOrigin(src, "PUBLIC_BASE_URL");
   return {
     host: src.AUTH_HOST?.trim() || "127.0.0.1",
     port: src.AUTH_PORT ? port(src, "AUTH_PORT") : 3001,
-    publicBaseUrl: httpsOrigin(src, "PUBLIC_BASE_URL"),
+    publicBaseUrl,
+    trustedOrigins: trustedOrigins(src, publicBaseUrl),
     betterAuthSecret: secretFile(src, "BETTER_AUTH_SECRET", 32),
     internalServiceToken: secretFile(src, "INTERNAL_SERVICE_TOKEN", 32),
     db: {

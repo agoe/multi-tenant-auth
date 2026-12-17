@@ -24,7 +24,7 @@ for (const sql of [
   'ALTER TABLE auth."user" ADD COLUMN ddl_probe int',
   'DROP TABLE auth."user"',
   "TRUNCATE auth.session",
-  "SELECT 1 FROM app.probe_record",
+  "SELECT 1 FROM demo.probe_record",
 ]) {
   test(`auth_runtime is denied: ${sql}`, () => expectDenied(sql));
 }

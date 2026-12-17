@@ -7,6 +7,7 @@ All pending. Use JUnit/Spring integration tests and auth service tests (Vitest o
 ## Foundation (P0)
 - [ ] Clean reproducible build and startup from an empty checkout; restart and re-running migrations preserve data.
 - [ ] Runtime database roles cannot run DDL or read the other service's schema.
+- [ ] Each app's runtime role cannot read `auth` or another app's schema.
 
 ## Authentication and gateway (P1, P3)
 - [ ] Register, verify email, login, logout, session expiry and password reset using the mail sink.
@@ -16,6 +17,8 @@ All pending. Use JUnit/Spring integration tests and auth service tests (Vitest o
 - [ ] Auth outage returns 503 and fails closed; no credentials, cookies or tokens in logs.
 - [ ] `/internal/permissions` matches `/internal/authorize` for every vocabulary pair; hidden actions are still denied when called directly.
 - [ ] Per-request authorization latency p50/p95 recorded.
+- [ ] Shared session: signed in through one app, the user is signed in in every app; sign-out in any app ends it everywhere; each app's CSRF cookie stays on its own host.
+- [ ] Only the account app forwards sign-up, verification, reset and account administration routes; email links open the account app.
 
 ## Organizations and roles (P2)
 - [ ] Two organizations; the same user belongs to both with different roles.

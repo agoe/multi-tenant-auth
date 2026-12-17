@@ -35,4 +35,16 @@
 
 **Next:** owner acceptance of P0 on a local machine, then P1 walking skeleton.
 
+2026-12-17 — P0 merged (PR 1).
+
+## Multi-app layout (2026-12-17, before P1)
+
+**Owner decisions:** the apps share one login session through a shared cookie; each app has its own sign-in dialog; a central application handles sign-up, recovery and similar account functions. Repository layout: monorepo with a Gradle multi-project build (approved). See [MULTI-APP](architecture/MULTI-APP.md).
+
+**Changed:** `backend/` and `frontend/` moved to `apps/demo/`; new `apps/account/` (backend + placeholder frontend, no schema); shared code in `platform/security` (filter chain, auth-service health) and `platform/persistence` (JPA config, schema-update profile), test helpers in `platform/testing`; Gradle conventions in `build-logic/` (included build); wrapper, `settings.gradle.kts` and `gradle.properties` at the root; per-module dependency locks. Business schema `app` and roles `app_*` replaced by one schema per app (`demo`, roles `demo_migrator`/`demo_runtime`); `db/setup.sql` split into `db/setup-database.sql` and `db/setup-app-schema.sql`. nginx serves one host name per app (`account.saas.localhost`, `demo.saas.localhost`, port 8443); unknown hosts get 421. The auth service trusts every app origin (`AUTH_TRUSTED_ORIGINS`); its `baseURL` is the account app.
+
+**Tests (executed 2026-12-17 in the build container):** `scripts/test.sh` → auth-service 28/28, both frontend typechecks, Spring 23/23 (account health and security 4, demo health and security 4, `demo_runtime` privileges 9, schema update and data preservation 1, plus the parameterised cases). Manual: `dev-start.sh` served both apps through nginx; Chromium showed "Backend readiness: UP" on both with no console errors; an unknown host name returned 421.
+
+**Local clean-up after pulling:** the P0 schema `app` and roles `app_migrator`/`app_runtime` are no longer used. The scripts never drop anything; remove them by hand if you like: `DROP SCHEMA app CASCADE; DROP ROLE app_migrator; DROP ROLE app_runtime;` (as superuser, in `saas_dev`, then outside it for the roles). Run `scripts/dev-secrets.sh` to create the `demo_*` passwords.
+
 For each milestone record: commit, test commands and results, manual acceptance, measured latency where relevant, decisions, deviations, risks and next step.

@@ -33,7 +33,7 @@ export function createAuth(env: Env, pool: Pool = createPool(env)) {
     database: pool,
     secret: env.betterAuthSecret,
     baseURL: env.publicBaseUrl,
-    trustedOrigins: [env.publicBaseUrl],
+    trustedOrigins: env.trustedOrigins,
     telemetry: { enabled: false },
     // P1 adds email verification and password reset through the mail sink.
     emailAndPassword: { enabled: true },

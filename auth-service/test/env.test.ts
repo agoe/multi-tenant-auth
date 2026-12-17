@@ -46,6 +46,18 @@ test("requires an https origin without a path", () => {
   assert.throws(() => loadEnv({ ...valid, PUBLIC_BASE_URL: "https://app.localhost/x" }), /https origin/);
 });
 
+test("trusts the base URL plus every listed app origin", () => {
+  const env = loadEnv({
+    ...valid,
+    AUTH_TRUSTED_ORIGINS: "https://demo.saas.localhost:8443, https://app.localhost:8443",
+  });
+  assert.deepEqual(env.trustedOrigins, [
+    "https://app.localhost:8443",
+    "https://demo.saas.localhost:8443",
+  ]);
+  assert.throws(() => loadEnv({ ...valid, AUTH_TRUSTED_ORIGINS: "http://demo.saas.localhost" }), /https origin/);
+});
+
 test("rejects malformed ports", () => {
   assert.throws(() => loadEnv({ ...valid, AUTH_DB_PORT: "abc" }), /valid port/);
 });

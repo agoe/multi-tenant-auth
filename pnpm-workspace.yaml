@@ -1,3 +1,4 @@
 packages:
   - auth-service
-  - frontend
+  - apps/*/frontend
+  - packages/*

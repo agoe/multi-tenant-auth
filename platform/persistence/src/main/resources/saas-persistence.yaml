@@ -1,0 +1,43 @@
+# Shared persistence defaults for apps with a business schema. The app sets saas.db.schema;
+# the roles are <schema>_runtime and <schema>_migrator (db/setup-app-schema.sql), their
+# passwords the secret files <role>_password.
+spring:
+  datasource:
+    url: "jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}?currentSchema=${saas.db.schema}"
+    username: "${saas.db.schema}_runtime"
+    password: "${${saas.db.schema}_runtime_password}"
+    hikari:
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate:
+      # The runtime role cannot run DDL. Schema changes are an explicit step with the
+      # migration role (profile schema-update, scripts/db-migrate.sh).
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: "${saas.db.schema}"
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState, db
+
+---
+# Explicit schema migration step (scripts/db-migrate.sh): runs as the app's migration role,
+# lets Hibernate add missing tables and columns, then exits. ddl-auto=update never drops tables
+# or columns. Owner decision 2026-12-17: Hibernate schema maintenance instead of Flyway for now.
+spring:
+  config:
+    activate:
+      on-profile: schema-update
+  main:
+    web-application-type: none
+  datasource:
+    username: "${saas.db.schema}_migrator"
+    password: "${${saas.db.schema}_migrator_password}"
+  jpa:
+    hibernate:
+      ddl-auto: update

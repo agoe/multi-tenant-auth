@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: account
+  config:
+    import:
+      - "classpath:saas-platform.yaml"
+
+saas:
+  server:
+    port: ${ACCOUNT_PORT:8081}
