@@ -1,4 +1,5 @@
-// Minimal stand-in for Mailpit's send API (POST /api/v1/send), for tests only.
+// Minimal stand-in for Mailpit, for tests only: the send API (POST /api/v1/send) and the
+// read API subset the e2e tests use (GET /api/v1/messages, GET /api/v1/message/{ID}).
 // As a module: startMailSink() keeps the messages in memory. As a script
 // (`node test/mail-sink.ts <port>`), scripts/test.sh runs it for the Spring tests;
 // GET /messages lists what arrived.
@@ -6,6 +7,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 export interface SentMail {
+  id: string;
   to: string;
   subject: string;
   text: string;
@@ -22,10 +24,19 @@ export async function startMailSink(port = 0) {
         Subject: string;
         Text: string;
       };
-      messages.push({ to: body.To[0]?.Email ?? "", subject: body.Subject, text: body.Text });
-      res.writeHead(200, { "content-type": "application/json" }).end('{"ID":"test"}');
+      const id = String(messages.length + 1);
+      messages.push({ id, to: body.To[0]?.Email ?? "", subject: body.Subject, text: body.Text });
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ID: id }));
     } else if (req.method === "GET" && req.url === "/messages") {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(messages));
+    } else if (req.method === "GET" && req.url?.startsWith("/api/v1/messages")) {
+      // Newest first, as Mailpit lists them.
+      const list = [...messages].reverse().map((m) => ({ ID: m.id, Subject: m.subject, To: [{ Address: m.to }] }));
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ messages: list }));
+    } else if (req.method === "GET" && req.url?.startsWith("/api/v1/message/")) {
+      const mail = messages.find((m) => m.id === req.url!.slice("/api/v1/message/".length));
+      if (!mail) res.writeHead(404).end();
+      else res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ID: mail.id, Text: mail.text }));
     } else {
       res.writeHead(404).end();
     }

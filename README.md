@@ -36,5 +36,6 @@ Ctrl-C stops the stack. `*.localhost` names resolve to 127.0.0.1 in current brow
 scripts/build.sh    # frozen lockfiles, typecheck, frontend builds, apps/<app>/backend/build/libs/app.jar
 PSQL_ADMIN="psql -U postgres" scripts/test.sh     # throwaway saas_test_* database, dropped afterwards
 ./gradlew :apps:demo:backend:test   # one module (needs the variables scripts/test.sh sets)
+scripts/e2e.sh      # Playwright browser tests against the running dev stack (docs/GETTING-STARTED.md)
 ```
 Settings (apps, ports, database name, public domain) are environment variables documented in `scripts/lib.sh`. Adding an app: [MULTI-APP](docs/architecture/MULTI-APP.md#adding-an-app).

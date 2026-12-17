@@ -147,5 +147,25 @@ It creates a throwaway database `saas_test_<random>`, runs the auth-service test
 type checks and all Spring tests (`./gradlew test`) against it, then drops it. Your dev database is
 not touched. Leftover `saas_test_*` databases from an aborted run are removed on the next run.
 
+### Browser end-to-end tests (Playwright)
+
+With the stack running (`scripts/dev-start.sh`, with Mailpit), in a second terminal:
+
+```sh
+pnpm --filter e2e exec playwright install chromium   # once
+scripts/e2e.sh            # add --headed to watch, or --ui for Playwright's UI
+```
+
+`e2e/tests/account-flows.spec.ts` automates the walkthrough in section 7:
+
+1. The verification mail arrives in Mailpit, and its link verifies the address.
+2. After signing in, the demo app shows the user as signed in, and Ping answers "pong".
+3. Signing out in the demo app also signs out of the account app.
+4. "Forgot password" through the Mailpit mail sets a new password. The old password is refused,
+   and the new one works in the demo app.
+
+Each run signs up a new `e2e-*@example.test` user in your dev database. Sign-in is rate-limited
+to 3 per 10 seconds from one address, so the last test waits about 10 seconds.
+
 `scripts/build.sh` builds everything as release does: frozen lockfiles, type checks, frontend
 builds and one `app.jar` per app.
