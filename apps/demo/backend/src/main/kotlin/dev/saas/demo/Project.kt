@@ -92,7 +92,11 @@ enum class ProjectStatus { ACTIVE, ARCHIVED }
 interface ProjectRepository : Repository<Project, String> {
     fun findByIdAndOrg(id: String, org: String): Project?
 
+    fun findAllByOrgOrderByNameAscIdAsc(org: String, pageable: Pageable): Page<Project>
+
     fun findAllByOrgAndNameContainingIgnoreCaseOrderByNameAscIdAsc(org: String, name: String, pageable: Pageable): Page<Project>
+
+    fun findAllByOrgAndCustomerIdOrderByNameAscIdAsc(org: String, customerId: String, pageable: Pageable): Page<Project>
 
     fun findAllByOrgAndCustomerIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(
         org: String,
@@ -126,10 +130,23 @@ class ProjectService(
     fun list(org: String, customerId: String?, query: String?, page: Int, size: Int): Page<Project> {
         val pageable = PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, 100))
         val q = query?.trim().orEmpty().take(100)
-        if (customerId == null) return projects.findAllByOrgAndNameContainingIgnoreCaseOrderByNameAscIdAsc(org, q, pageable)
-        // Another organization's customer does not exist here: 404, as for its URL.
-        customer(org, customerId) ?: throw ApiException.notFound()
-        return projects.findAllByOrgAndCustomerIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(org, customerId, q, pageable)
+        // No search text: no name filter at all (a LIKE '%%' would only cost time).
+        if (customerId == null) {
+            return if (q.isEmpty()) {
+                projects.findAllByOrgOrderByNameAscIdAsc(org, pageable)
+            } else {
+                projects.findAllByOrgAndNameContainingIgnoreCaseOrderByNameAscIdAsc(org, q, pageable)
+            }
+        }
+        val found = if (q.isEmpty()) {
+            projects.findAllByOrgAndCustomerIdOrderByNameAscIdAsc(org, customerId, pageable)
+        } else {
+            projects.findAllByOrgAndCustomerIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(org, customerId, q, pageable)
+        }
+        // Another organization's (or an unknown) customer does not exist here: 404, as for its URL.
+        // Only an empty result needs the check: rows found under (org, customerId) prove the customer is ours.
+        if (found.isEmpty && customer(org, customerId) == null) throw ApiException.notFound()
+        return found
     }
 
     @Transactional(readOnly = true)

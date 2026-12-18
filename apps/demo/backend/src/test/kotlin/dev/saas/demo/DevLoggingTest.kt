@@ -51,6 +51,21 @@ class DevLoggingTest(
         assertFalse(sqlLines.any { code in it }, "no parameter values (the organization code is bound)")
     }
 
+    @Test
+    fun `a customer's projects without search text run one statement, with no name filter`(output: CapturedOutput) {
+        val cookie = TestAuth.verifiedUser()
+        val base = "/api/organizations/${TestAuth.organizationCode(TestAuth.createOrganization(cookie, "devlogproj"))}"
+        val customer = app.post("$base/customers", """{"name":"Projects Inc"}""", cookie)
+        assertTrue(customer.statusCode() == 201, customer.body())
+        val customerId = Regex("\"id\":\"([0-9a-f]{24})\"").find(customer.body())!!.groupValues[1]
+        assertTrue(app.post("$base/projects", """{"name":"P1","customerId":"$customerId"}""", cookie).statusCode() == 201)
+        app.get("$base/projects?customerId=$customerId&q=", cookie)
+        val summary = Regex("request GET $base/projects 200 in [0-9.]+ ms: 1 auth call\\(s\\) [0-9.]+ ms, 1 SQL statement\\(s\\)")
+        val logs = awaitLogs(output) { summary.containsMatchIn(it) }
+        assertTrue(summary.containsMatchIn(logs), "exactly one SQL statement")
+        assertFalse(logs.lines().any { "from demo.project" in it && " like " in it }, "no LIKE without search text")
+    }
+
     private fun awaitLogs(output: CapturedOutput, done: (String) -> Boolean): String {
         val until = System.nanoTime() + 5_000_000_000
         while (!done(output.all) && System.nanoTime() < until) Thread.sleep(25)
