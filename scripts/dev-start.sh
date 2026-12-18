@@ -11,8 +11,16 @@
 # DEV_EXTERNAL="auth demo" leaves those services out (auth, or an app name for its Spring backend):
 # start them yourself, e.g. in the IDE's debugger (.run/ configurations); the script waits for them.
 # DEV_LOG_SQL=true and DEV_LOG_AUTH=true turn on development logging (GETTING-STARTED).
+#
+# --restart first stops this project's processes still running from an earlier run
+# (scripts/dev-stop.sh). Ports and other settings: scripts/lib.sh, overridable in dev.env.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
+case "${1:-}" in
+  "") ;;
+  --restart) "$ROOT_DIR/scripts/dev-stop.sh" ;;
+  *) die "usage: scripts/dev-start.sh [--restart]" ;;
+esac
 require_secrets
 command -v nginx >/dev/null || die "nginx is not installed"
 
@@ -43,7 +51,8 @@ wait_external() { # name, url
 port_in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 require_port() { # name, port
   if port_in_use "$2"; then
-    die "$1: port $2 is already in use by another process (find it with: lsof -nP -iTCP:$2 -sTCP:LISTEN)"
+    die "$1: port $2 is already in use. A leftover from an earlier run? Use scripts/dev-start.sh --restart
+       (or scripts/dev-stop.sh). Otherwise find it with: lsof -nP -iTCP:$2 -sTCP:LISTEN, or change the port in dev.env"
   fi
 }
 
