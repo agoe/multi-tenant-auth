@@ -7,7 +7,7 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 
 @Configuration
-@EnableConfigurationProperties(AuthGatewayProperties::class)
+@EnableConfigurationProperties(AuthGatewayProperties::class, RequestGuardProperties::class)
 class TenantWebConfig(
     private val tenantAuthorization: TenantAuthorizationInterceptor,
     private val principalResolver: TenantPrincipalArgumentResolver,

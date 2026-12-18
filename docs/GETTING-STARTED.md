@@ -71,6 +71,7 @@ default that an environment variable of the same name overrides:
 | `DEMO_VITE_PORT`, `ACCOUNT_VITE_PORT` | `5173`, `5174` |
 | `MAILPIT_UI_PORT`, `MAILPIT_SMTP_PORT` | `8025`, `1025` |
 | `MAIL_SINK_URL` | unset: dev-start starts Mailpit. Set it to use a mail sink you already run |
+| `DEV_FRONTEND` | `vite` (hot reload). `built`: Spring serves the production frontend build, with the strict CSP and security headers as in production |
 | `APPS`, `SCHEMA_APPS` | `account demo`, `demo` |
 
 Override for one command (`DB_NAME=mydb scripts/db-setup.sh`) or `export` it in your shell.
@@ -215,6 +216,13 @@ scripts/e2e.sh            # add --headed to watch, or --ui for Playwright's UI
    and the new one works in the demo app.
 8. A member of two organizations picks one and switches in the header.
 9. A superviewer sees every organization, Ping works, and the members page is read-only.
+
+`e2e/tests/walkthrough.spec.ts` then opens every account and demo page as superadmin, superviewer
+and `owner@example.test` (owner of one organization, plain member of the other) and fails on any
+error alert, failed request, browser error or Content Security Policy violation. The CSP is only
+sent when Spring serves the built frontend, so run the suite once against
+`DEV_FRONTEND=built scripts/dev-start.sh` before a release, or after changing anything that loads
+scripts, styles, fonts or images.
 
 Each run creates an organization `e2e-<time>` and two `e2e-*@example.test` users in your dev
 database. Sign-in is rate-limited to 3 per 10 seconds from one address, so some tests wait about

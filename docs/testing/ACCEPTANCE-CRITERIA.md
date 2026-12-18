@@ -12,10 +12,15 @@ Checked items were executed in the build container; see PROJECT-STATUS for dates
 ## Authentication and gateway (P1, P3)
 - [x] Register, verify email, login, logout and password reset using the mail sink (P1). Session expiry: pending.
 - [x] Spring rejects forged sessions, missing CSRF tokens, disallowed auth routes and untrusted origins (P1).
-- [ ] Expired sessions are rejected (needs a short session lifetime in a test profile).
+- [x] Expired sessions are rejected (session expiry set in the database; auth and Spring tests).
 - [x] `/internal/*` is unreachable from the browser and rejects calls without the service token.
 - [x] Spoofed `X-Forwarded-For` or `X-Real-IP` from the browser does not change the IP Better Auth rate-limits on.
-- [x] Auth outage returns 503 and fails closed (P1). No credentials in logs: no request logging exists; log tests in P3.
+- [x] Auth outage returns 503 and fails closed (P1). No passwords, cookies, session or reset tokens, secrets or email addresses in the logs (auth and Spring log-capture tests, P3).
+- [x] CSRF: a missing, mismatched or header-only token is 403 with no effect, for forwarded auth routes and business routes (P3).
+- [x] Writes marked cross-site or same-site by fetch metadata are 403; reads are not (P3).
+- [x] Strict CSP and security headers on the SPA and the API; every page as every seeded role runs without CSP violations or browser errors against the built frontend (Playwright walkthrough, P3).
+- [x] Bodies over the limits are 413 at the guard, the gateway and the auth service; undeclared lengths 411 (P3).
+- [x] Rate limits per client address for password reset and invitations; another address is unaffected (P3).
 - [x] `/internal/permissions` matches `/internal/authorize` for every vocabulary pair; hidden actions are still denied when called directly.
 - [x] Per-request authorization latency p50/p95 recorded.
 - [x] Shared session: signed in through one app, the user is signed in in every app; sign-out in any app ends it everywhere; each app's CSRF cookie stays on its own host.

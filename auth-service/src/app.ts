@@ -38,6 +38,8 @@ async function isReady(pool: Pool): Promise<boolean> {
 }
 
 const MAX_INTERNAL_BODY = 16 * 1024;
+/** Same bound as the gateway's saas.auth-gateway.max-body-bytes. */
+const MAX_AUTH_BODY = 64 * 1024;
 
 /** Reads a small JSON body; undefined when it is missing, too large or malformed. */
 async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -82,7 +84,12 @@ export function createApp(env: Env, mailer?: Mailer): AuthApp {
         const ready = await isReady(pool);
         json(res, ready ? 200 : 503, { status: ready ? "UP" : "DOWN" });
       } else if (path.startsWith("/api/auth/")) {
-        await authHandler(req, res);
+        // Spring sends a declared length (AuthGatewayController); anything else is refused
+        // before Better Auth reads the body.
+        const length = Number(req.headers["content-length"] ?? 0);
+        if (req.headers["transfer-encoding"]) json(res, 411, { reason: "length_required" });
+        else if (!Number.isFinite(length) || length > MAX_AUTH_BODY) json(res, 413, { reason: "too_large" });
+        else await authHandler(req, res);
       } else if (path.startsWith("/internal/")) {
         if (!hasServiceToken(req, env.internalServiceToken)) {
           json(res, 401, { reason: "service_token" });

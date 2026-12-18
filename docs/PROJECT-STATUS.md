@@ -75,7 +75,7 @@ For each milestone record: commit, test commands and results, manual acceptance,
 
 **Next:** owner acceptance, then P2.
 
-## P2 (part 1) Superusers, invite-only accounts, tenant slugs — implemented, awaiting owner review (2026-12-17)
+## P2 (part 1) Superusers, invite-only accounts, tenant slugs — merged (PR 6, 2026-12-18)
 
 Owner decisions and design: [ACCOUNTS-AND-TENANTS](architecture/ACCOUNTS-AND-TENANTS.md). Better Auth 1.7.30 behaviour relied on was read in its source: `disableSignUp` (`api/routes/sign-up`), `allowUserToCreateOrganization` and creator-is-owner (`organization/routes/crud-org`), invitation accept/get checks, `invitationExpiresIn`, `cancelPendingInvitationsOnReInvite` (`organization/routes/crud-invites`), member endpoints requiring membership (`crud-members`).
 
@@ -94,7 +94,7 @@ Owner decisions and design: [ACCOUNTS-AND-TENANTS](architecture/ACCOUNTS-AND-TEN
 
 **Not yet (rest of P2):** role administration UI and policy (create, edit, assign custom roles; who may manage roles), role-change revocation test by members, rejecting an invitation in the UI. Done in part 2 below.
 
-## P2 (part 2) Custom roles and declining invitations — implemented, awaiting owner review (2026-12-18)
+## P2 (part 2) Custom roles and declining invitations — merged (PR 7, 2026-12-18)
 
 Better Auth 1.7.30 behaviour relied on, read in `plugins/organization/routes/crud-access-control.mjs` and `crud-members.mjs`: create/update-role require `ac` permissions and refuse permissions the caller lacks; only resources are validated, not actions; delete-role refuses pre-defined roles and roles assigned to members but not roles named by pending invitations; update-role can rename a role without touching members; update-member-role and invite-member only stop non-owners from assigning `owner`, so a non-owner could assign any custom role.
 
@@ -110,3 +110,24 @@ Better Auth 1.7.30 behaviour relied on, read in `plugins/organization/routes/cru
 **Decisions:** role-management policy as recorded in ARCHITECTURE ("only owners manage roles"); admins may assign custom roles within their own permissions; no renames; roles in use (members or pending invitations) cannot be deleted; cap 20. Declining needs the invited account to be signed in; without an account the invitation expires.
 
 **Next:** owner review, then P3 (security hardening).
+
+## P3 Security hardening — implemented, awaiting owner review (2026-12-18)
+
+Already in place from P1: SPA CSRF on every write including the auth gateway, Better Auth's Origin check, the trusted client IP (nginx, then X-Real-IP from Spring), gateway timeouts and body bound, nginx without access logs. P3 closes the rest. APIs used were checked in the pinned sources: Spring Security 7.2 `HeadersConfigurer` (CSP, referrer, permissions, COOP, CORP), Better Auth 1.7.30 `rateLimit.customRules` and default special rules (`api/rate-limiter`), and its logger (`@better-auth/core` `createLogger`: a custom `log` receives the message and the extra arguments separately).
+
+**Delivered**
+- Spring (`platform/security`): `RequestGuardFilter` (fetch metadata: cross-site and same-site writes 403; bodies over 256 KiB 413, undeclared length 411); security headers with a strict CSP on every response; Tomcat connection timeout 20 s.
+- Auth service: `/api/auth` bodies over 64 KiB 413, chunked 411; rate limits for invitations and organization creation (10 per minute); Better Auth logs reduced to messages (no arguments: no user IDs, emails or database values).
+- Dev stack: `DEV_FRONTEND=built` serves the production frontend from Spring, so the CSP applies locally; nginx proxy timeouts.
+- Playwright walkthrough (`e2e/tests/walkthrough.spec.ts`): every account and demo page as superadmin, superviewer, owner and plain member; fails on error alerts, failed requests, browser errors and CSP violations.
+
+**Tests (this container)**
+- `scripts/test.sh`: auth service 70/70 (4 new: log hygiene, body limits, rate limits, expired session); Spring 46/46 (6 new: headers and CSP, CSRF matrix with no effect, fetch metadata, body size, expired session, log hygiene).
+- `scripts/e2e.sh` against `DEV_FRONTEND=built` (strict CSP): 12/12; walkthrough against the Vite dev server: 3/3.
+
+**Decisions and deviations**
+- The CSP is sent by Spring, not nginx, so it is tested with the app; the Vite dev server serves without it (hot reload needs inline scripts).
+- A Spring Origin allowlist was not added: CSRF tokens, fetch metadata and Better Auth's Origin check cover it without per-app origin configuration.
+- Rate limits stay in Better Auth's memory storage (one process). Shared storage is a deployment task.
+
+**Next:** owner review, then P4 (tenant CRUD).

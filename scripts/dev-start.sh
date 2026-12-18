@@ -4,6 +4,9 @@
 # Every app is served at https://<app>.<PUBLIC_DOMAIN>:<PUBLIC_PORT>.
 # Prerequisites, once: scripts/dev-secrets.sh, scripts/db-setup.sh, scripts/db-migrate.sh.
 # The stack never migrates on startup. Stop everything with Ctrl-C; logs are in .dev/logs/.
+#
+# DEV_FRONTEND=built serves each app's production frontend build from Spring instead of Vite, as
+# in production: Spring's security headers and strict CSP then apply to the pages (no hot reload).
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 require_secrets
@@ -43,6 +46,13 @@ pids+=("$!")
 wait_for "http://127.0.0.1:$AUTH_PORT/health/ready" 30 || die "auth service not ready (see .dev/logs/auth.log; did you run db-migrate.sh?)"
 echo "auth        http://127.0.0.1:$AUTH_PORT (private)"
 
+DEV_FRONTEND="${DEV_FRONTEND:-vite}"
+case "$DEV_FRONTEND" in vite | built) ;; *) die "DEV_FRONTEND must be vite or built" ;; esac
+if [ "$DEV_FRONTEND" = built ]; then
+  echo "building frontends (DEV_FRONTEND=built)"
+  for app in $APPS; do ( cd "$ROOT_DIR" && pnpm --silent --filter "$app-frontend" build ) || die "$app frontend build failed"; done
+fi
+
 echo "building Spring apps"
 ( cd "$ROOT_DIR" && $GRADLE --quiet bootJar ) || die "Spring build failed"
 
@@ -55,13 +65,18 @@ for app in $APPS; do
   wait_for "http://127.0.0.1:$port/actuator/health/readiness" 180 || die "$app Spring not ready (see .dev/logs/$app-spring.log)"
   echo "$app spring  http://127.0.0.1:$port (private)"
 
-  ( cd "$ROOT_DIR/apps/$app/frontend"; PUBLIC_HOST="$host" VITE_PORT="$vport" exec node_modules/.bin/vite ) \
-    >"$DEV_DIR/logs/$app-vite.log" 2>&1 &
-  pids+=("$!")
-  wait_for "http://127.0.0.1:$vport/" 60 || die "$app Vite not ready (see .dev/logs/$app-vite.log)"
+  if [ "$DEV_FRONTEND" = built ]; then
+    frontend_port="$port" # Spring serves the built frontend
+  else
+    frontend_port="$vport"
+    ( cd "$ROOT_DIR/apps/$app/frontend"; PUBLIC_HOST="$host" VITE_PORT="$vport" exec node_modules/.bin/vite ) \
+      >"$DEV_DIR/logs/$app-vite.log" 2>&1 &
+    pids+=("$!")
+    wait_for "http://127.0.0.1:$vport/" 60 || die "$app Vite not ready (see .dev/logs/$app-vite.log)"
+  fi
 
   sed -e "s|@DEV_DIR@|$DEV_DIR|g" -e "s|@HOST@|$host|g" -e "s|@PUBLIC_PORT@|$PUBLIC_PORT|g" \
-      -e "s|@APP_PORT@|$port|g" -e "s|@VITE_PORT@|$vport|g" \
+      -e "s|@APP_PORT@|$port|g" -e "s|@FRONTEND_PORT@|$frontend_port|g" \
       "$ROOT_DIR/dev/nginx/app-server.conf.template" > "$DEV_DIR/nginx-apps/$app.conf"
 done
 
