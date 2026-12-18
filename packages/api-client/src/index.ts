@@ -295,3 +295,42 @@ export const customers = (organizationId: string) => {
     remove: (id: string, version: string) => apiDelete(`${base}/${encodeURIComponent(id)}?version=${encodeURIComponent(version)}`),
   };
 };
+
+/** GET /api/me: one call at start (and per navigation) instead of get-session, the organization list and the permissions hint. */
+export interface Me {
+  /** null when signed out. */
+  user: { id: string; email: string; name: string; platformRole: PlatformRole } | null;
+  session: { expiresAt: string; refreshDue: boolean };
+  organizations: (Organization & { role?: string })[];
+  organization?:
+    | (Organization & { role?: string; platformRole?: PlatformRole; permissions: Permission })
+    | { id?: string; slug?: string; reason: "not_member" };
+}
+
+export interface Start {
+  session: Session;
+  organizations: Organization[];
+  /** The organization of `slug`, when the user may open it. */
+  organization: Organization | null;
+  /** UI hint for that organization; every request is still authorized on the server. */
+  permissions: Permission;
+}
+
+/** Signed out: null. */
+export async function start(slug?: string): Promise<Start | null> {
+  const me = await apiGet<Me>(slug ? `/api/me?org=${encodeURIComponent(slug)}` : "/api/me");
+  if (!me.user) return null;
+  // Better Auth extends a session only on the browser's own get-session; ask for it when due.
+  if (me.session.refreshDue) void auth.getSession().catch(() => undefined);
+  const scoped = me.organization && "permissions" in me.organization ? me.organization : null;
+  return {
+    session: {
+      user: { ...me.user, emailVerified: true },
+      session: { expiresAt: me.session.expiresAt },
+    },
+    organizations: me.organizations.map(({ id, name, slug: s }) => ({ id, name, slug: s })),
+    organization: scoped ? { id: scoped.id, name: scoped.name, slug: scoped.slug } : null,
+    permissions: scoped?.permissions ?? {},
+  };
+}
+

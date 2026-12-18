@@ -44,7 +44,7 @@ class SecurityConfig {
             }
             .authorizeHttpRequests {
                 it.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-                it.requestMatchers("/api/auth/**", "/api/csrf", "/api/organizations/**").permitAll()
+                it.requestMatchers("/api/auth/**", "/api/csrf", "/api/me", "/api/organizations/**").permitAll()
                 it.requestMatchers("/actuator/**", "/api/**").denyAll()
                 it.anyRequest().permitAll()
             }

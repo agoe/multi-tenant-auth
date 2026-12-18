@@ -166,3 +166,29 @@ The first tenant entity, and the owner's request to see a custom role at work on
 - After pulling, run `scripts/db-migrate.sh demo` to create the `customer` table in the dev database.
 
 **Next:** P4 part 2, projects (composite foreign key to customers, nested deep links).
+
+## P4 (part 2a) Fewer auth calls and SQL — implemented, awaiting owner review (2026-12-18)
+
+Owner request: cut auth calls, permission checks and SQL per page drastically without giving up revocation or flexibility. Design: Claude Doc "Fewer auth calls and SQL per page". Owner decision: database notifications keep the cache exact.
+
+**Delivered**
+- Auth service: authorization context (`src/context.ts`) with in-process permission evaluation; cache (`src/cache.ts`) cleared by Postgres triggers (`db/auth-notify.sql`, applied by `db-migrate.sh auth`) through `LISTEN/NOTIFY`, with a per-request barrier; `/internal/authorize` and `/internal/permissions` on it; new `/internal/context`. Readiness includes the listener.
+- Spring: `GET /api/me[?org=<slug>]` (both apps).
+- SPAs: both apps start each page from `/api/me` instead of get-session, the organization list and the permissions hint.
+
+**Measured** (dev stack, owner@example.test with 14 memberships, demo `/o/test-org`, Ping, then Customers; `DEV_LOG_SQL=true DEV_LOG_AUTH=true`):
+
+| | Before | After |
+|---|---|---|
+| Calls from the browser to open the page | 3 (get-session, organization list, permissions) | 1 (`/api/me`) |
+| SQL in the auth service to open the page | ~130 | 2 on the first call, 0 after |
+| Each API call (`/internal/authorize`) | 7 SQL, ~10 ms | 0 SQL, 1 to 2 ms |
+| Navigating within the organization (Customers) | 1 permissions call, 112 SQL | no extra call |
+
+Every request also runs one `SELECT 1` on the listening connection (the barrier); it reads no table.
+
+**Tests (this container):** auth service 80/80 (new `context.test.ts`: 200 parity checks against Better Auth, warm requests without database access, 8 revocation cases, listener loss); Spring 60/60 (new `MeEndpointTest`); Playwright 13/13.
+
+**After pulling:** run `scripts/db-migrate.sh auth` once to install the triggers.
+
+**Next:** P4 part 2b, projects.

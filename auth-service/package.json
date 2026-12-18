@@ -9,7 +9,7 @@
     "start": "node src/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 test/*.test.ts",
-    "migrate": "auth migrate --config src/auth-cli.ts --yes",
+    "migrate": "auth migrate --config src/auth-cli.ts --yes && node src/db-extras.ts",
     "generate": "auth generate --config src/auth-cli.ts --output .dev/auth-schema.sql --yes"
   },
   "dependencies": {

@@ -1,20 +1,22 @@
 import type { IncomingMessage } from "node:http";
-import { fromNodeHeaders } from "better-auth/node";
-import { isAPIError } from "better-auth/api";
-import { statements, type Auth } from "./auth.ts";
+import { statements } from "./auth.ts";
+import { AuthorizationContext, platformRoleOf, type PlatformRole } from "./context.ts";
 
 /**
  * Internal authorization endpoints, called only by the Spring apps with the service token
  * (AUTH-SERVICE.md). They read the session from the forwarded cookie and evaluate permissions for
  * the organization named in the request, never the session's active organization, and they never
- * change the session.
+ * change the session. Everything comes from the authorization context (context.ts), which reads
+ * through the cache.
  */
 
 type Permissions = Record<string, string[]>;
 export type Reply = { status: number; body: unknown };
+export type InternalHandler = (ctx: AuthorizationContext, req: IncomingMessage, body: unknown) => Promise<Reply>;
 
 const vocabulary: Record<string, readonly string[]> = statements;
 const ORG_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 /** Rejects unknown resources or actions instead of treating them as "not allowed". */
 export function parsePermissions(value: unknown): Permissions | null {
@@ -37,108 +39,109 @@ function parseOrganizationId(value: unknown): string | null {
   return typeof value === "string" && ORG_ID.test(value) ? value : null;
 }
 
-/** Only the session cookie travels on; nothing else from the inbound request reaches Better Auth. */
-function sessionHeaders(req: IncomingMessage): Headers {
-  const headers = new Headers();
-  const cookie = fromNodeHeaders(req.headers).get("cookie");
-  if (cookie) headers.set("cookie", cookie);
-  return headers;
-}
-
-type PlatformRole = "user" | "superadmin" | "superviewer";
-const platformRoleOf = (user: { platformRole?: unknown }): PlatformRole =>
-  user.platformRole === "superadmin" || user.platformRole === "superviewer" ? user.platformRole : "user";
-
-async function organizationExists(auth: Auth, organizationId: string): Promise<boolean> {
-  const { adapter } = await auth.$context;
-  return (await adapter.findOne({ model: "organization", where: [{ field: "id", value: organizationId }] })) !== null;
-}
-
-/** superadmin: every permission; superviewer: read actions only. Never membership-based. */
-function platformGrants(role: PlatformRole, permissions: Permissions): boolean {
-  if (role === "superadmin") return true;
-  if (role === "superviewer") return Object.values(permissions).every((actions) => actions.every((a) => a === "read"));
-  return false;
+function cookieOf(req: IncomingMessage): string | undefined {
+  const value = req.headers.cookie;
+  return Array.isArray(value) ? value.join("; ") : value;
 }
 
 function auditPlatformAccess(userId: string, role: PlatformRole, organizationId: string, permissions: Permissions, allowed: boolean) {
   console.log(JSON.stringify({ audit: "platform-authorize", userId, platformRole: role, organizationId, permissions, allowed }));
 }
 
-/** true / false, or "not_member" when Better Auth reports the user is not in the organization. */
-async function check(auth: Auth, headers: Headers, organizationId: string, permissions: Permissions) {
-  try {
-    const result = await auth.api.hasPermission({ headers, body: { organizationId, permissions } });
-    return result.success === true;
-  } catch (error) {
-    // has-permission raises UNAUTHORIZED for non-members (verified in 1.7.30 source). The session
-    // was validated just before, so this is "not a member", never "not logged in".
-    if (isAPIError(error) && error.status === "UNAUTHORIZED") return "not_member" as const;
-    throw error;
-  }
-}
-
-export async function authorize(auth: Auth, req: IncomingMessage, body: unknown): Promise<Reply> {
+export const authorize: InternalHandler = async (ctx, req, body) => {
   const input = (body ?? {}) as { organizationId?: unknown; permissions?: unknown };
   const organizationId = parseOrganizationId(input.organizationId);
   const permissions = parsePermissions(input.permissions);
   if (!organizationId || !permissions) return { status: 400, body: { reason: "bad_request" } };
 
-  const headers = sessionHeaders(req);
-  const session = await auth.api.getSession({ headers });
+  const session = await ctx.session(cookieOf(req));
   if (!session) return { status: 401, body: { reason: "no_session" } };
 
   const userId = session.user.id;
-  const role = platformRoleOf(session.user as { platformRole?: unknown });
+  const sessionExpiresAt = session.session.expiresAt;
+  const role = platformRoleOf(session.user);
   if (role !== "user") {
     // Superusers are not members; the organization must exist, and the platform role decides.
-    if (!(await organizationExists(auth, organizationId))) {
-      return { status: 200, body: { allowed: false, reason: "not_member", userId } };
-    }
-    const allowed = platformGrants(role, permissions);
+    if (!(await ctx.organization(organizationId))) return { status: 200, body: { allowed: false, reason: "not_member", userId } };
+    const allowed = AuthorizationContext.platformGrants(role, permissions);
     auditPlatformAccess(userId, role, organizationId, permissions, allowed);
     return allowed
-      ? { status: 200, body: { allowed: true, userId, organizationId, platformRole: role, sessionExpiresAt: session.session.expiresAt } }
+      ? { status: 200, body: { allowed: true, userId, organizationId, platformRole: role, sessionExpiresAt } }
       : { status: 200, body: { allowed: false, reason: "missing_permission", userId } };
   }
-  const result = await check(auth, headers, organizationId, permissions);
-  if (result === "not_member") return { status: 200, body: { allowed: false, reason: "not_member", userId } };
-  if (!result) return { status: 200, body: { allowed: false, reason: "missing_permission", userId } };
-  return {
-    status: 200,
-    body: { allowed: true, userId, organizationId, sessionExpiresAt: session.session.expiresAt },
-  };
-}
+  const memberRole = await ctx.memberRole(userId, organizationId);
+  if (memberRole === null) return { status: 200, body: { allowed: false, reason: "not_member", userId } };
+  if (!AuthorizationContext.allows(await ctx.roles(organizationId), memberRole, permissions)) {
+    return { status: 200, body: { allowed: false, reason: "missing_permission", userId } };
+  }
+  return { status: 200, body: { allowed: true, userId, organizationId, sessionExpiresAt } };
+};
 
 /** Effective permissions for the UI. A hint only; every request is still authorized on its own. */
-export async function permissions(auth: Auth, req: IncomingMessage, body: unknown): Promise<Reply> {
+export const permissions: InternalHandler = async (ctx, req, body) => {
   const organizationId = parseOrganizationId((body as { organizationId?: unknown } | null)?.organizationId);
   if (!organizationId) return { status: 400, body: { reason: "bad_request" } };
-
-  const headers = sessionHeaders(req);
-  const session = await auth.api.getSession({ headers });
+  const session = await ctx.session(cookieOf(req));
   if (!session) return { status: 401, body: { reason: "no_session" } };
+  const scoped = await organizationScope(ctx, session.user, organizationId);
+  if (!scoped) return { status: 200, body: { allowed: false, reason: "not_member", userId: session.user.id } };
+  return { status: 200, body: { userId: session.user.id, organizationId, ...scoped } };
+};
 
-  const role = platformRoleOf(session.user as { platformRole?: unknown });
-  if (role !== "user") {
-    if (!(await organizationExists(auth, organizationId))) {
-      return { status: 200, body: { allowed: false, reason: "not_member", userId: session.user.id } };
-    }
-    const granted: Permissions = {};
-    for (const [resource, actions] of Object.entries(vocabulary)) {
-      const mine = actions.filter((action) => platformGrants(role, { [resource]: [action] }));
-      if (mine.length) granted[resource] = [...mine];
-    }
-    return { status: 200, body: { userId: session.user.id, organizationId, platformRole: role, permissions: granted } };
+/** Role and permissions in one organization; null when the user may not open it. */
+async function organizationScope(
+  ctx: AuthorizationContext,
+  user: { id: string; platformRole?: unknown },
+  organizationId: string,
+): Promise<{ platformRole?: PlatformRole; role?: string; permissions: Permissions } | null> {
+  const platformRole = platformRoleOf(user);
+  if (platformRole !== "user") {
+    if (!(await ctx.organization(organizationId))) return null;
+    return { platformRole, permissions: AuthorizationContext.platformEffective(platformRole) };
   }
-
-  const granted: Permissions = {};
-  for (const [resource, actions] of Object.entries(vocabulary)) {
-    for (const action of actions) {
-      const result = await check(auth, headers, organizationId, { [resource]: [action] });
-      if (result === "not_member") return { status: 200, body: { allowed: false, reason: "not_member", userId: session.user.id } };
-      if (result) (granted[resource] ??= []).push(action);
-    }
-  }
-  return { status: 200, body: { userId: session.user.id, organizationId, permissions: granted } };
+  const role = await ctx.memberRole(user.id, organizationId);
+  if (role === null) return null;
+  return { role, permissions: AuthorizationContext.effective(await ctx.roles(organizationId), role) };
 }
+
+/**
+ * Everything a SPA needs at start, in one call (Spring's GET /api/me): the user, the session's
+ * expiry and whether the browser should refresh it, the organizations the user can open
+ * (all of them for superusers), and, for the requested organization, role and permissions.
+ */
+export const context: InternalHandler = async (ctx, req, body) => {
+  // The organization by ID, or by slug (the SPA has the slug from its URL).
+  const input = (body ?? {}) as { organizationId?: unknown; organizationSlug?: unknown };
+  const byId = input.organizationId != null;
+  const bySlug = input.organizationSlug != null;
+  const organizationId = byId ? parseOrganizationId(input.organizationId) : null;
+  const slug = bySlug && typeof input.organizationSlug === "string" && SLUG.test(input.organizationSlug) ? input.organizationSlug : null;
+  if ((byId && !organizationId) || (bySlug && !slug) || (byId && bySlug)) return { status: 400, body: { reason: "bad_request" } };
+
+  const session = await ctx.session(cookieOf(req));
+  if (!session) return { status: 401, body: { reason: "no_session" } };
+  const platformRole = platformRoleOf(session.user);
+  const organizations =
+    platformRole === "user"
+      ? (await ctx.memberships(session.user.id)).map((m) => ({ id: m.organizationId, slug: m.slug, name: m.name, role: m.role }))
+      : (await ctx.allOrganizations()).map((o) => ({ id: o.id, slug: o.slug, name: o.name }));
+  let organization: unknown = undefined;
+  if (organizationId || slug) {
+    // A slug resolves only among the organizations this user can open: unknown and foreign look alike.
+    const target = organizationId ?? organizations.find((o) => o.slug === slug)?.id;
+    const scoped = target ? await organizationScope(ctx, session.user, target) : null;
+    const known = organizations.find((o) => o.id === target);
+    organization = scoped
+      ? { id: target, slug: known?.slug, name: known?.name, ...scoped }
+      : { ...(organizationId ? { id: organizationId } : { slug }), reason: "not_member" };
+  }
+  return {
+    status: 200,
+    body: {
+      user: { id: session.user.id, email: session.user.email, name: session.user.name, platformRole },
+      session: { expiresAt: session.session.expiresAt, refreshDue: await ctx.refreshDue(session) },
+      organizations,
+      ...(organization ? { organization } : {}),
+    },
+  };
+};
