@@ -92,4 +92,21 @@ Owner decisions and design: [ACCOUNTS-AND-TENANTS](architecture/ACCOUNTS-AND-TEN
 - `additionalFields.platformRole` instead of Better Auth's admin plugin (smaller surface; no impersonation or user-creation endpoints).
 - Spring test users come from invitations written to the database, so no sign-up path is needed in tests.
 
-**Not yet (rest of P2):** role administration UI and policy (create, edit, assign custom roles; who may manage roles), role-change revocation test by members, rejecting an invitation in the UI.
+**Not yet (rest of P2):** role administration UI and policy (create, edit, assign custom roles; who may manage roles), role-change revocation test by members, rejecting an invitation in the UI. Done in part 2 below.
+
+## P2 (part 2) Custom roles and declining invitations — implemented, awaiting owner review (2026-12-18)
+
+Better Auth 1.7.30 behaviour relied on, read in `plugins/organization/routes/crud-access-control.mjs` and `crud-members.mjs`: create/update-role require `ac` permissions and refuse permissions the caller lacks; only resources are validated, not actions; delete-role refuses pre-defined roles and roles assigned to members but not roles named by pending invitations; update-role can rename a role without touching members; update-member-role and invite-member only stop non-owners from assigning `owner`, so a non-owner could assign any custom role.
+
+**Delivered**
+- Auth service: vocabulary and built-in roles moved to `src/access.ts`; admins keep `ac: read` only. Plugin `src/roles.ts`: before-hooks that refuse assigning or inviting with a role beyond the caller's permissions (owners exempt), renames, unknown actions, the `team` resource and deleting roles used by pending invitations; `GET /roles/catalog`; superadmin `/platform/organization/create-role`, `update-role`, `delete-role` (refuse roles in use, audit-logged).
+- Account app: `/o/$slug/roles` (role table with permissions and member counts; create, edit and delete for owners and superadmins; read-only otherwise); members page role pickers and the invite form offer only assignable roles; members whose role the caller cannot assign are shown read-only. Home page lists the user's open invitations with "Decline"; the invitation page has "Decline". Favicons for both apps.
+- Spring: account allowlist adds `roles/catalog`, `organization/create-role`, `update-role`, `delete-role` and the platform role endpoints.
+
+**Tests (this container)**
+- `scripts/test.sh`: auth service 66/66 (7 new in `roles.test.ts`: owner-only role management, invalid definitions and renames, admin escalation by role change and invitation, catalog per caller, role change revoked on the next request, roles in use, superadmin role endpoints); Spring 40/40 (new: custom role routes forwarded).
+- `scripts/e2e.sh`: 9/9 (new: custom role create, edit, assign and in-use; admin read-only; declining from home and invitation page). A walkthrough as superadmin, superviewer, owner and plain member over every account and demo page found no alerts or browser errors.
+
+**Decisions:** role-management policy as recorded in ARCHITECTURE ("only owners manage roles"); admins may assign custom roles within their own permissions; no renames; roles in use (members or pending invitations) cannot be deleted; cap 20. Declining needs the invited account to be signed in; without an account the invitation expires.
+
+**Next:** owner review, then P3 (security hardening).

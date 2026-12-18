@@ -156,9 +156,16 @@ remove it). For a new user it asks for the password on stdin. Details:
 5. **Several organizations:** sign in to the demo app as `owner@example.test`. The picker shows
    both organizations; the switcher in the header changes the organization and the URL.
 6. **Superviewer:** as `viewer@example.test` every organization is listed, Ping works, and the
-   members page in the account app is read-only.
-7. **Shared sign-out:** sign out in the demo app. Reload the account app: you are signed out there too.
-8. **Password reset:** in the account app, use "Forgot password". Open the reset mail in Mailpit,
+   members and roles pages in the account app are read-only.
+7. **Custom roles:** as the owner from step 1, open the organization's "Roles" page, create a role
+   such as `customer-editor` with customer read and update, and give it to the member from step 4
+   on the members page. A role in use cannot be deleted. Signed in as an admin, the roles page is
+   read-only and the role pickers only offer roles within the admin's own permissions.
+8. **Declining:** invite an existing account (for example `owner@example.test`). Signed in as that
+   user, the account app's home page lists the invitation with "Decline"; the invitation page
+   offers "Accept invitation" and "Decline".
+9. **Shared sign-out:** sign out in the demo app. Reload the account app: you are signed out there too.
+10. **Password reset:** in the account app, use "Forgot password". Open the reset mail in Mailpit,
    set a new password, and sign in to the demo app with it. The old password no longer works.
 
 More checks worth trying:
@@ -198,11 +205,16 @@ scripts/e2e.sh            # add --headed to watch, or --ui for Playwright's UI
    the demo app at `/o/<slug>`, where Ping answers "pong".
 2. The owner invites a member from the members page; the member joins, can open the organization,
    and sees "No access" for an organization it does not belong to.
-3. Signing out in the demo app also signs out of the account app.
-4. "Forgot password" through the Mailpit mail sets a new password. The old password is refused,
+3. An invitation for an existing account asks for sign-in with the invited address (read-only
+   field), then "Accept invitation". The owner cannot change or remove their own membership.
+4. The owner creates and edits a custom role on the roles page and assigns it; the role in use
+   cannot be deleted; an admin sees the roles read-only and cannot change the owner.
+5. Invitations are declined from the home page list and from the invitation page.
+6. Signing out in the demo app also signs out of the account app.
+7. "Forgot password" through the Mailpit mail sets a new password. The old password is refused,
    and the new one works in the demo app.
-5. A member of two organizations picks one and switches in the header.
-6. A superviewer sees every organization, Ping works, and the members page is read-only.
+8. A member of two organizations picks one and switches in the header.
+9. A superviewer sees every organization, Ping works, and the members page is read-only.
 
 Each run creates an organization `e2e-<time>` and two `e2e-*@example.test` users in your dev
 database. Sign-in is rate-limited to 3 per 10 seconds from one address, so some tests wait about

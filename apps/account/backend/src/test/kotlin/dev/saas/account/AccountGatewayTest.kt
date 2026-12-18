@@ -39,6 +39,29 @@ class AccountGatewayTest(
     }
 
     @Test
+    fun `custom role routes are forwarded`() {
+        val owner = TestAuth.verifiedUser()
+        val orgId = TestAuth.createOrganization(owner, "roles")
+        assertEquals(200, app.get("/api/auth/roles/catalog?organizationId=$orgId", owner).statusCode())
+        val create = app.post(
+            "/api/auth/organization/create-role",
+            """{"organizationId":"$orgId","role":"customer-reader","permission":{"customer":["read"]}}""",
+            owner,
+        )
+        assertEquals(200, create.statusCode(), create.body())
+        val update = app.post(
+            "/api/auth/organization/update-role",
+            """{"organizationId":"$orgId","roleName":"customer-reader","data":{"permission":{"customer":["read","update"]}}}""",
+            owner,
+        )
+        assertEquals(200, update.statusCode(), update.body())
+        val delete = app.post("/api/auth/organization/delete-role", """{"organizationId":"$orgId","roleName":"customer-reader"}""", owner)
+        assertEquals(200, delete.statusCode(), delete.body())
+        val platform = app.post("/api/auth/platform/organization/create-role", """{"organizationId":"$orgId","role":"x","permission":{}}""", owner)
+        assertEquals(403, platform.statusCode(), "forwarded, and refused to a non-superuser")
+    }
+
+    @Test
     fun `tenant routes do not exist in the account app`() {
         val cookie = TestAuth.verifiedUser()
         val status = app.get("/api/organizations/x/ping", cookie).statusCode()

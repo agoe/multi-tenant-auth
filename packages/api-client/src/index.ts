@@ -131,6 +131,51 @@ export const invitations = {
     apiPost<unknown>("/api/auth/invitation/sign-up", { invitationId, name, password }),
   accept: (invitationId: string) => apiPost<unknown>("/api/auth/organization/accept-invitation", { invitationId }),
   reject: (invitationId: string) => apiPost<unknown>("/api/auth/organization/reject-invitation", { invitationId }),
+  /** The signed-in user's open invitations (pending and not expired). */
+  async mine(): Promise<UserInvitation[]> {
+    const all = await apiGet<(UserInvitation & { status: string })[]>("/api/auth/organization/list-user-invitations");
+    return all.filter((i) => i.status === "pending" && new Date(i.expiresAt) > new Date());
+  },
+};
+
+export interface UserInvitation {
+  id: string;
+  organizationName: string;
+  role: string | null;
+  expiresAt: string;
+}
+
+export type Permission = Record<string, string[]>;
+
+export interface RoleCatalog {
+  /** Every resource and its actions that a custom role can grant. */
+  resources: Permission;
+  roles: { name: string; builtIn: boolean; permission: Permission; members: number }[];
+  /** Create, edit and delete custom roles (owners, superadmins). */
+  canManageRoles: boolean;
+  /** Roles the caller may assign or invite with. */
+  assignable: string[];
+  maxRoles: number;
+}
+
+/** Custom roles of one organization: Better Auth's endpoints for members, /platform for superadmins. */
+export const roles = (session: Session) => {
+  const platform = isSuperuser(session);
+  return {
+    catalog: (organizationId: string) => apiGet<RoleCatalog>(`/api/auth/roles/catalog?organizationId=${q(organizationId)}`),
+    create: (organizationId: string, role: string, permission: Permission) =>
+      platform
+        ? apiPost("/api/auth/platform/organization/create-role", { organizationId, role, permission })
+        : apiPost("/api/auth/organization/create-role", { organizationId, role, permission }),
+    update: (organizationId: string, role: string, permission: Permission) =>
+      platform
+        ? apiPost("/api/auth/platform/organization/update-role", { organizationId, role, permission })
+        : apiPost("/api/auth/organization/update-role", { organizationId, roleName: role, data: { permission } }),
+    remove: (organizationId: string, role: string) =>
+      platform
+        ? apiPost("/api/auth/platform/organization/delete-role", { organizationId, role })
+        : apiPost("/api/auth/organization/delete-role", { organizationId, roleName: role }),
+  };
 };
 
 /** Member administration of one organization, the same shape for members and superadmins. */

@@ -18,15 +18,19 @@ import {
   invitations,
   organizationAdmin,
   platformRoleOf,
+  roles,
   type Organization,
+  type Permission,
+  type RoleCatalog,
   type Session,
+  type UserInvitation,
 } from "@saas/api-client";
 import { OrganizationPicker, PlatformBadge, SignInForm } from "@saas/ui";
 
 /**
  * Central account app (TanStack Router, code-based routes): sign-in, password recovery, the
- * invitation page (the only way to get an account), organization member administration and,
- * for superadmins, creating organizations. Every mail link opens this app.
+ * invitation page (the only way to get an account), organization member and role
+ * administration and, for superadmins, creating organizations. Every mail link opens this app.
  * Deliberately unstyled until the UI library is chosen (P5).
  */
 
@@ -48,6 +52,14 @@ function errorText(e: unknown): string {
     INVALID_SLUG: "Slug: lowercase letters, digits and dashes.",
     INVITATION_NOT_FOUND: "This invitation is invalid, used or expired.",
     ACCOUNT_EXISTS: "An account exists for this address. Sign in to accept.",
+    ROLE_EXCEEDS_YOUR_PERMISSIONS: "You can only assign roles that do not exceed your own permissions.",
+    ROLE_IS_ASSIGNED_TO_MEMBERS: "Members have this role. Give them another role first.",
+    ROLE_IS_USED_BY_INVITATIONS: "Pending invitations use this role. Cancel them first.",
+    ROLE_NAME_IS_ALREADY_TAKEN: "A role with this name exists.",
+    INVALID_ROLE_NAME: "Role names: lowercase letters, digits and dashes, starting with a letter.",
+    TOO_MANY_ROLES: "This organization has the maximum number of roles.",
+    YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER: "You are not allowed to change this member.",
+    YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_MEMBER: "You are not allowed to remove this member.",
   };
   return known[e.reason] ?? (e.status === 403 ? "You are not allowed to do this." : `Failed (${e.status} ${e.reason}).`);
 }
@@ -104,14 +116,15 @@ const indexRoute = createRoute({
   path: "/",
   loader: async () => {
     const session = await auth.getSession().catch(() => null);
-    if (!session) return { session: null, organizations: [] as Organization[] };
-    return { session, organizations: await accessibleOrganizations(session) };
+    if (!session) return { session: null, organizations: [] as Organization[], pending: [] as UserInvitation[] };
+    const [organizations, pending] = await Promise.all([accessibleOrganizations(session), invitations.mine().catch(() => [])]);
+    return { session, organizations, pending };
   },
   component: Home,
 });
 
 function Home() {
-  const { session, organizations } = indexRoute.useLoaderData();
+  const { session, organizations, pending } = indexRoute.useLoaderData();
   const router = useRouter();
   const navigate = useNavigate();
   if (!session) {
@@ -132,6 +145,7 @@ function Home() {
   return (
     <>
       <UserBar session={session} />
+      {pending.length > 0 && <PendingInvitations pending={pending} />}
       <OrganizationPicker
         organizations={organizations}
         platformRole={platformRoleOf(session)}
@@ -139,6 +153,41 @@ function Home() {
       />
       {platformRoleOf(session) === "superadmin" && <CreateOrganization />}
     </>
+  );
+}
+
+function PendingInvitations({ pending }: { pending: UserInvitation[] }) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <section>
+      <h2>Your invitations</h2>
+      <ul aria-label="Your invitations">
+        {pending.map((i) => (
+          <li key={i.id}>
+            {i.organizationName} ({i.role}){" "}
+            <Link to="/invite/$invitationId" params={{ invitationId: i.id }}>
+              Open invitation to {i.organizationName}
+            </Link>{" "}
+            <button
+              type="button"
+              onClick={async () => {
+                setError(null);
+                try {
+                  await invitations.reject(i.id);
+                  await router.invalidate();
+                } catch (e) {
+                  setError(errorText(e));
+                }
+              }}
+            >
+              Decline invitation to {i.organizationName}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert">{error}</p>}
+    </section>
   );
 }
 
@@ -262,7 +311,7 @@ function Invitation() {
   if (done) {
     return (
       <p role="status">
-        You joined {done}. <Link to="/">Continue</Link>
+        {done} <Link to="/">Continue</Link>
       </p>
     );
   }
@@ -271,7 +320,7 @@ function Invitation() {
     setError(null);
     try {
       await invitations.accept(invitationId);
-      setDone(details.organizationName);
+      setDone(`You joined ${details.organizationName}.`);
     } catch (e) {
       setError(errorText(e));
     }
@@ -279,10 +328,24 @@ function Invitation() {
 
   let body: ReactNode;
   if (session && session.user.email.toLowerCase() === details.email.toLowerCase()) {
+    const decline = async () => {
+      setError(null);
+      try {
+        await invitations.reject(invitationId);
+        setDone(`You declined the invitation to ${details.organizationName}.`);
+      } catch (e) {
+        setError(errorText(e));
+      }
+    };
     body = (
-      <button type="button" onClick={accept}>
-        Accept invitation
-      </button>
+      <p>
+        <button type="button" onClick={accept}>
+          Accept invitation
+        </button>{" "}
+        <button type="button" onClick={decline}>
+          Decline
+        </button>
+      </p>
     );
   } else if (session) {
     body = (
@@ -366,16 +429,38 @@ const membersRoute = createRoute({
     if (!session) throw redirect({ to: "/" });
     const organization = (await accessibleOrganizations(session)).find((o) => o.slug === params.slug) ?? null;
     const admin = organizationAdmin(session);
-    const list = organization ? await admin.list(organization.id).catch((e: unknown) => ({ error: errorText(e) })) : null;
-    return { session, organization, list };
+    const [list, catalog] = organization
+      ? await Promise.all([
+          admin.list(organization.id).catch((e: unknown) => ({ error: errorText(e) })),
+          roles(session)
+            .catalog(organization.id)
+            .catch(() => null),
+        ])
+      : [null, null];
+    return { session, organization, list, catalog };
   },
   component: Members,
 });
 
-const ROLES = ["owner", "admin", "member"];
+/** Links between the pages of one organization. */
+function OrganizationNav({ slug }: { slug: string }) {
+  return (
+    <p>
+      <Link to="/">All organizations</Link> ·{" "}
+      <Link to="/o/$slug/members" params={{ slug }}>
+        Members
+      </Link>{" "}
+      ·{" "}
+      <Link to="/o/$slug/roles" params={{ slug }}>
+        Roles
+      </Link>
+    </p>
+  );
+}
 
 function Members() {
-  const { session, organization, list } = membersRoute.useLoaderData();
+  const { session, organization, list, catalog } = membersRoute.useLoaderData();
+  const assignable = catalog?.assignable ?? [];
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const admin = organizationAdmin(session);
@@ -404,9 +489,7 @@ function Members() {
   return (
     <>
       <UserBar session={session} />
-      <p>
-        <Link to="/">All organizations</Link>
-      </p>
+      <OrganizationNav slug={organization.slug} />
       <h2>{organization.name}: members</h2>
       {superviewer && <p>Read-only view.</p>}
       {plainMember && <p>Only owners and admins of {organization.name} can invite or manage members.</p>}
@@ -429,6 +512,8 @@ function Members() {
                 {list.members.map((m) => {
                   // Your own role and membership are not changed here (that is "leave", not "remove").
                   const self = m.userId === session.user.id;
+                  // Nobody changes a member whose role they could not assign (an admin and an owner).
+                  const editable = !readOnly && !self && assignable.includes(m.role);
                   return (
                     <tr key={m.id}>
                       <td>
@@ -437,7 +522,7 @@ function Members() {
                       </td>
                       <td>{m.name}</td>
                       <td>
-                        {readOnly || self ? (
+                        {!editable ? (
                           m.role
                         ) : (
                           <select
@@ -445,7 +530,7 @@ function Members() {
                             value={m.role}
                             onChange={(e) => void run(() => admin.updateRole(organization.id, m.id, e.target.value))()}
                           >
-                            {[...new Set([...ROLES, m.role])].map((r) => (
+                            {assignable.map((r) => (
                               <option key={r}>{r}</option>
                             ))}
                           </select>
@@ -453,7 +538,7 @@ function Members() {
                       </td>
                       {!readOnly && (
                         <td>
-                          {!self && (
+                          {editable && (
                             <button type="button" onClick={run(() => admin.remove(organization.id, m.id))}>
                               Remove {m.email}
                             </button>
@@ -495,7 +580,7 @@ function Members() {
           <label>
             Role{" "}
             <select name="role" defaultValue="member">
-              {ROLES.map((r) => (
+              {assignable.map((r) => (
                 <option key={r}>{r}</option>
               ))}
             </select>
@@ -510,7 +595,187 @@ function Members() {
   );
 }
 
-const routeTree = rootRoute.addChildren([indexRoute, forgotRoute, resetRoute, inviteRoute, membersRoute]);
+// --- Organization roles --------------------------------------------------------------------------
+
+const rolesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/o/$slug/roles",
+  loader: async ({ params }) => {
+    const session = await auth.getSession().catch(() => null);
+    if (!session) throw redirect({ to: "/" });
+    const organization = (await accessibleOrganizations(session)).find((o) => o.slug === params.slug) ?? null;
+    const catalog = organization
+      ? await roles(session)
+          .catalog(organization.id)
+          .catch((e: unknown) => ({ error: errorText(e) }))
+      : null;
+    return { session, organization, catalog };
+  },
+  component: Roles,
+});
+
+/** Better Auth calls role management "ac" (access control). */
+const resourceLabel = (resource: string) => (resource === "ac" ? "roles" : resource);
+
+const describe = (permission: Permission) =>
+  Object.entries(permission)
+    .filter(([, actions]) => actions.length > 0)
+    .map(([resource, actions]) => `${resourceLabel(resource)}: ${actions.join(", ")}`)
+    .join("; ") || "no permissions";
+
+/** Checkboxes named "resource:action"; permissionFrom reads them back from the form. */
+function PermissionFields({ resources, value, label }: { resources: Permission; value?: Permission; label: string }) {
+  return (
+    <fieldset>
+      <legend>{label}</legend>
+      {Object.entries(resources).map(([resource, actions]) => (
+        <p key={resource}>
+          {resourceLabel(resource)}:{" "}
+          {actions.map((action) => (
+            <label key={action}>
+              <input
+                type="checkbox"
+                name={`${resource}:${action}`}
+                defaultChecked={value?.[resource]?.includes(action) ?? false}
+              />{" "}
+              {action}{" "}
+            </label>
+          ))}
+        </p>
+      ))}
+    </fieldset>
+  );
+}
+
+function permissionFrom(form: FormData, resources: Permission): Permission {
+  const result: Permission = {};
+  for (const [resource, actions] of Object.entries(resources)) {
+    const chosen = actions.filter((a) => form.get(`${resource}:${a}`) === "on");
+    if (chosen.length) result[resource] = chosen;
+  }
+  return result;
+}
+
+function Roles() {
+  const { session, organization, catalog } = rolesRoute.useLoaderData();
+  const router = useRouter();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const api = roles(session);
+  if (!organization) return <p role="alert">This organization does not exist, or you are not a member.</p>;
+  if (!catalog || "error" in catalog) return <p role="alert">{catalog?.error ?? "Failed."}</p>;
+  const c: RoleCatalog = catalog;
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await fn();
+      setEditing(null);
+      await router.invalidate();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  return (
+    <>
+      <UserBar session={session} />
+      <OrganizationNav slug={organization.slug} />
+      <h2>{organization.name}: roles</h2>
+      {!c.canManageRoles && <p>Only owners can create or change roles.</p>}
+      {error && <p role="alert">{error}</p>}
+      <table>
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>Permissions</th>
+            <th>Members</th>
+            {c.canManageRoles && <th />}
+          </tr>
+        </thead>
+        <tbody>
+          {c.roles.map((r) => (
+            <tr key={r.name}>
+              <td>
+                {r.name}
+                {r.builtIn && " (built in)"}
+              </td>
+              <td>
+                {editing === r.name ? (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const permission = permissionFrom(new FormData(event.currentTarget), c.resources);
+                      void run(() => api.update(organization.id, r.name, permission));
+                    }}
+                  >
+                    <PermissionFields resources={c.resources} value={r.permission} label={`Permissions of ${r.name}`} />
+                    <button type="submit">Save {r.name}</button>{" "}
+                    <button type="button" onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  describe(r.permission)
+                )}
+              </td>
+              <td>{r.members}</td>
+              {c.canManageRoles && (
+                <td>
+                  {!r.builtIn && editing !== r.name && (
+                    <>
+                      <button type="button" onClick={() => setEditing(r.name)}>
+                        Edit {r.name}
+                      </button>{" "}
+                      {r.members === 0 ? (
+                        <button type="button" onClick={() => void run(() => api.remove(organization.id, r.name))}>
+                          Delete {r.name}
+                        </button>
+                      ) : (
+                        <span>in use</span>
+                      )}
+                    </>
+                  )}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {c.canManageRoles && <CreateRole session={session} organizationId={organization.id} catalog={c} />}
+    </>
+  );
+}
+
+function CreateRole({ session, organizationId, catalog }: { session: Session; organizationId: string; catalog: RoleCatalog }) {
+  const router = useRouter();
+  const api = roles(session);
+  const custom = catalog.roles.filter((r) => !r.builtIn).length;
+  const { message, busy, onSubmit } = useAction(async (form) => {
+    const name = field(form, "name").toLowerCase();
+    await api.create(organizationId, name, permissionFrom(form, catalog.resources));
+    await router.invalidate();
+    return `Created role ${name}.`;
+  });
+  if (custom >= catalog.maxRoles) return <p>This organization has the maximum of {catalog.maxRoles} custom roles.</p>;
+  return (
+    <section>
+      <h3>New role</h3>
+      <form onSubmit={onSubmit}>
+        <label>
+          Role name <input name="name" required pattern="[a-z][a-z0-9-]{0,39}" maxLength={40} />
+        </label>
+        <PermissionFields resources={catalog.resources} label="Permissions of the new role" />
+        <button type="submit" disabled={busy}>
+          Create role
+        </button>
+      </form>
+      {message && <p role="status">{message}</p>}
+    </section>
+  );
+}
+
+const routeTree = rootRoute.addChildren([indexRoute, forgotRoute, resetRoute, inviteRoute, membersRoute, rolesRoute]);
 
 export const router = createRouter({ routeTree, defaultPreloadStaleTime: 0 });
 

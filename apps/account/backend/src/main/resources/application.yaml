@@ -34,6 +34,11 @@ saas:
       - "POST /organization/remove-member"
       - "POST /organization/cancel-invitation"
       - "POST /organization/leave"
+      # Custom roles (roles.ts adds the role-management policy and the catalog).
+      - "GET /roles/catalog"
+      - "POST /organization/create-role"
+      - "POST /organization/update-role"
+      - "POST /organization/delete-role"
       # Platform administration by superusers (platform.ts checks the platform role).
       - "GET /platform/organizations"
       - "POST /platform/organization/create"
@@ -42,3 +47,6 @@ saas:
       - "POST /platform/organization/update-member-role"
       - "POST /platform/organization/remove-member"
       - "POST /platform/organization/cancel-invitation"
+      - "POST /platform/organization/create-role"
+      - "POST /platform/organization/update-role"
+      - "POST /platform/organization/delete-role"

@@ -1,6 +1,6 @@
 # Spring SaaS prototype
 
-Greenfield reference implementation for a secure multi-tenant SaaS platform: several apps (React/TSX SPA + Spring Boot/Kotlin each) sharing one private Better Auth service and one login session, on PostgreSQL with a separate schema for auth and for each app. Current state: **P0, P1 and the first part of P2 (superusers, invite-only accounts, tenant slugs)** (see [PROJECT-STATUS](docs/PROJECT-STATUS.md)).
+Greenfield reference implementation for a secure multi-tenant SaaS platform: several apps (React/TSX SPA + Spring Boot/Kotlin each) sharing one private Better Auth service and one login session, on PostgreSQL with a separate schema for auth and for each app. Current state: **P0, P1 and P2 (superusers, invite-only accounts, tenant slugs, custom roles)** (see [PROJECT-STATUS](docs/PROJECT-STATUS.md)).
 
 Start with [ARCHITECTURE](docs/ARCHITECTURE.md), [MULTI-APP](docs/architecture/MULTI-APP.md), [ACCOUNTS-AND-TENANTS](docs/architecture/ACCOUNTS-AND-TENANTS.md), [REQUIREMENTS](docs/REQUIREMENTS.md), [ROADMAP](docs/ROADMAP.md) and [PROJECT-STATUS](docs/PROJECT-STATUS.md). What changed in each revision and why: [REVIEW-CHANGES](docs/REVIEW-CHANGES.md). Implementation guidance is in [AGENTS.md](AGENTS.md). Existing application migration is explicitly excluded.
 

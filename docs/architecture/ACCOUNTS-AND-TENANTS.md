@@ -51,8 +51,30 @@ it) is separate from the roles a user has inside an organization:
   roles, keep at least one owner, and are logged (`audit: platform`). Superviewers may only list.
 - The account app's members page uses one client interface for both (`organizationAdmin(session)`
   in `@saas/api-client`).
-- Not yet built: the UI for creating and editing dynamic roles, and the role-management policy
-  (AUTH-SERVICE.md "Policy decisions").
+- A plain member sees the member list read-only; pending invitations are only fetched for owners
+  and admins. Nobody changes their own role or membership on the members page.
+
+## Custom roles (role-management policy)
+- Owners create, edit and delete custom roles (Better Auth `ac` create/update/delete); admins and
+  members can only read them. Superadmins manage them through `/platform/organization/`
+  `create-role`, `update-role` and `delete-role`; superviewers read.
+- Owners may assign any role. Anyone else may assign or invite with a role only if its permissions
+  are a subset of their own, and never `owner` (`roles.ts` before-hook on `update-member-role` and
+  `invite-member`; Better Auth itself only protects `owner`).
+- Roles cannot be renamed (members would keep the old name); create a new role and reassign.
+- A role assigned to members or named by a pending invitation cannot be deleted.
+- At most 20 custom roles per organization. Custom roles grant actions of the static vocabulary
+  only; `team` is left out while teams are disabled.
+- `GET /roles/catalog?organizationId=` returns the vocabulary, every role with its permissions and
+  member count, whether the caller may manage roles and which roles the caller may assign. The
+  account app's roles page and role pickers use it.
+- A role change takes effect on the next request (no session cookie cache).
+
+## Declining invitations
+- Signed in as the invited address, the invitation page offers "Accept invitation" and "Decline",
+  and the account app's home page lists open invitations with "Decline" (Better Auth
+  `list-user-invitations`, `reject-invitation`). Without an account an invitation simply expires
+  after 48 hours.
 
 ## Tenant URLs and choosing an organization
 - Client routes carry the slug: `https://<app>.<domain>/o/<slug>/...`. The SPA resolves the slug
