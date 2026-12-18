@@ -56,6 +56,10 @@ tasks.withType<Test>().configureEach {
     listOf("DB_HOST", "DB_PORT", "DB_NAME", "SECRETS_DIR", "AUTH_SERVICE_URL", "TEST_PUBLIC_ORIGIN").forEach { name ->
         System.getenv(name)?.let { environment(name, it) }
     }
+    // A locale with a decimal comma, everywhere: code that formats numbers with the default
+    // locale then fails here too, not only on a German machine.
+    systemProperty("user.language", "de")
+    systemProperty("user.country", "DE")
     // JDK 26 and newer (JEP 500): a reflective write to a final field fails the test instead of
     // printing a warning, e.g. Spring injecting a constructor property whose annotation also
     // landed on the field. Older JDKs do not know the option, so it is passed only from 26 on.

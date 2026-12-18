@@ -102,7 +102,8 @@ object DevLog {
         }
     }
 
-    private fun ms(nanos: Long) = "%.1f".format(nanos / 1_000_000.0)
+    // Locale.ROOT: always "1.2 ms", also on a German system (which would write "1,2").
+    private fun ms(nanos: Long) = String.format(java.util.Locale.ROOT, "%.1f", nanos / 1_000_000.0)
 }
 
 @Configuration
