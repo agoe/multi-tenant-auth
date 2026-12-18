@@ -15,6 +15,20 @@ The r1 rule "do not trust browser-supplied forwarding headers" left Better Auth 
 3. On every upstream call Spring removes all inbound `X-Forwarded-*`, `Forwarded` and `X-Real-IP` headers, then sets `X-Real-IP` to the resolved client address. Better Auth reads only that header.
 4. `Origin` is passed through; Better Auth checks it against `trustedOrigins`.
 
+## Request guard, headers and limits (P3)
+- `RequestGuardFilter` (before CSRF) on state-changing requests under `/api/`: a browser request
+  marked `Sec-Fetch-Site: cross-site` or `same-site` (another app of the shared domain) is 403
+  `cross_site`; a declared body over `saas.request-guard.max-body-bytes` (256 KiB) is 413; a body
+  without a declared length is 411. Requests without fetch metadata (non-browsers) go on to CSRF.
+- Security headers on every response: strict CSP (`CONTENT_SECURITY_POLICY` in `SecurityConfig`:
+  only `'self'`, no inline scripts or styles, no eval, `frame-ancestors 'none'`), `X-Frame-Options:
+  DENY`, `nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, a Permissions-Policy, and
+  same-origin COOP and CORP. HSTS comes from nginx. React's `style` props go through the CSSOM and
+  are not affected by `style-src`.
+- Timeouts: auth calls 2 s connect, 5 s (authorize) or 10 s (gateway) read; Tomcat drops idle
+  connections after 20 s; nginx gives Spring 30 s. Bodies: nginx 1 MiB, the guard 256 KiB, the auth
+  gateway 64 KiB, the auth service 64 KiB (`/api/auth`) and 16 KiB (`/internal`).
+
 ## CSRF
 Spring Security's SPA CSRF support (`csrf { it.spa() }`, Spring Security 7; the 7.2 Kotlin DSL has no `spa()`) protects all state-changing requests, including forwarded auth routes such as sign-in. `GET /api/csrf` makes Spring issue the `XSRF-TOKEN` cookie (host-only, per app); the SPA echoes the cookie value in `X-XSRF-TOKEN` (`packages/api-client`). No blanket exemptions. Better Auth's own origin check stays enabled as a second layer.
 

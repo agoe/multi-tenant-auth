@@ -71,6 +71,7 @@ default that an environment variable of the same name overrides:
 | `DEMO_VITE_PORT`, `ACCOUNT_VITE_PORT` | `5173`, `5174` |
 | `MAILPIT_UI_PORT`, `MAILPIT_SMTP_PORT` | `8025`, `1025` |
 | `MAIL_SINK_URL` | unset: dev-start starts Mailpit. Set it to use a mail sink you already run |
+| `DEV_FRONTEND` | `vite` (hot reload). `built`: Spring serves the production frontend build, with the strict CSP and security headers as in production |
 | `APPS`, `SCHEMA_APPS` | `account demo`, `demo` |
 
 Override for one command (`DB_NAME=mydb scripts/db-setup.sh`) or `export` it in your shell.
@@ -112,6 +113,44 @@ both Vite dev servers and nginx. Ctrl-C stops everything. Logs are in `.dev/logs
 | Mailpit inbox | http://127.0.0.1:8025 |
 
 `*.localhost` resolves to 127.0.0.1 in current browsers and curl, so no `/etc/hosts` entry is needed.
+
+### Dev logging: SQL and auth calls
+
+```sh
+DEV_LOG_SQL=true DEV_LOG_AUTH=true scripts/dev-start.sh
+```
+
+- `DEV_LOG_SQL=true`: the auth service (`.dev/logs/auth.log`) and every Spring app with a database
+  (`.dev/logs/<app>-spring.log`) log each SQL statement with its duration. Only the SQL text with
+  `$1`/`?` placeholders, never the values.
+- `DEV_LOG_AUTH=true`: each Spring app logs every call to the auth service (gateway and
+  `/internal/authorize`) with path, status and duration. Never cookies, tokens or bodies.
+- With either on, every `/api/` request ends with one summary line, for example
+  `request GET /api/organizations/…/ping 200 in 12.3 ms: 1 auth call(s) 4.1 ms, 0 SQL statement(s)`,
+  and the auth service writes the same per request with its SQL count.
+
+Both are off by default. In Spring they are `saas.dev-log.sql` and `saas.dev-log.auth`
+(`DevLogging.kt`), logger `saas.devlog`; in the auth service `DEV_LOG_SQL` (`src/devlog.ts`).
+
+### Debugging in IntelliJ
+
+The repository has shared run configurations in `.run/` (IntelliJ picks them up after the Gradle
+import): `demo (Spring)`, `account (Spring)` and `auth-service (Node)`. They use the defaults of
+`scripts/lib.sh` and turn dev logging on.
+
+1. Start the rest of the stack without the service you want to debug, for example the demo app's
+   Spring backend:
+   ```sh
+   DEV_EXTERNAL="demo" scripts/dev-start.sh        # or "auth", or several: "auth demo"
+   ```
+   The script starts everything else and waits for the left-out service.
+2. In IntelliJ, start `demo (Spring)` with Debug. Breakpoints work right away; the browser goes
+   through nginx as usual (https://demo.saas.localhost:8443).
+3. For the auth service, `auth-service (Node)` needs IntelliJ IDEA Ultimate or the Node.js plugin.
+   Without them, run it yourself with the inspector and attach any Node debugger:
+   `(source scripts/lib.sh; auth_env auth_runtime; cd auth-service && node --inspect src/server.ts)`.
+
+Frontend code is debugged in the browser's developer tools (Vite serves source maps).
 
 ### Certificate shows "not secure"
 
@@ -215,6 +254,13 @@ scripts/e2e.sh            # add --headed to watch, or --ui for Playwright's UI
    and the new one works in the demo app.
 8. A member of two organizations picks one and switches in the header.
 9. A superviewer sees every organization, Ping works, and the members page is read-only.
+
+`e2e/tests/walkthrough.spec.ts` then opens every account and demo page as superadmin, superviewer
+and `owner@example.test` (owner of one organization, plain member of the other) and fails on any
+error alert, failed request, browser error or Content Security Policy violation. The CSP is only
+sent when Spring serves the built frontend, so run the suite once against
+`DEV_FRONTEND=built scripts/dev-start.sh` before a release, or after changing anything that loads
+scripts, styles, fonts or images.
 
 Each run creates an organization `e2e-<time>` and two `e2e-*@example.test` users in your dev
 database. Sign-in is rate-limited to 3 per 10 seconds from one address, so some tests wait about

@@ -75,7 +75,7 @@ For each milestone record: commit, test commands and results, manual acceptance,
 
 **Next:** owner acceptance, then P2.
 
-## P2 (part 1) Superusers, invite-only accounts, tenant slugs — implemented, awaiting owner review (2026-12-17)
+## P2 (part 1) Superusers, invite-only accounts, tenant slugs — merged (PR 6, 2026-12-18)
 
 Owner decisions and design: [ACCOUNTS-AND-TENANTS](architecture/ACCOUNTS-AND-TENANTS.md). Better Auth 1.7.30 behaviour relied on was read in its source: `disableSignUp` (`api/routes/sign-up`), `allowUserToCreateOrganization` and creator-is-owner (`organization/routes/crud-org`), invitation accept/get checks, `invitationExpiresIn`, `cancelPendingInvitationsOnReInvite` (`organization/routes/crud-invites`), member endpoints requiring membership (`crud-members`).
 
@@ -94,7 +94,7 @@ Owner decisions and design: [ACCOUNTS-AND-TENANTS](architecture/ACCOUNTS-AND-TEN
 
 **Not yet (rest of P2):** role administration UI and policy (create, edit, assign custom roles; who may manage roles), role-change revocation test by members, rejecting an invitation in the UI. Done in part 2 below.
 
-## P2 (part 2) Custom roles and declining invitations — implemented, awaiting owner review (2026-12-18)
+## P2 (part 2) Custom roles and declining invitations — merged (PR 7, 2026-12-18)
 
 Better Auth 1.7.30 behaviour relied on, read in `plugins/organization/routes/crud-access-control.mjs` and `crud-members.mjs`: create/update-role require `ac` permissions and refuse permissions the caller lacks; only resources are validated, not actions; delete-role refuses pre-defined roles and roles assigned to members but not roles named by pending invitations; update-role can rename a role without touching members; update-member-role and invite-member only stop non-owners from assigning `owner`, so a non-owner could assign any custom role.
 
@@ -110,3 +110,59 @@ Better Auth 1.7.30 behaviour relied on, read in `plugins/organization/routes/cru
 **Decisions:** role-management policy as recorded in ARCHITECTURE ("only owners manage roles"); admins may assign custom roles within their own permissions; no renames; roles in use (members or pending invitations) cannot be deleted; cap 20. Declining needs the invited account to be signed in; without an account the invitation expires.
 
 **Next:** owner review, then P3 (security hardening).
+
+## P3 Security hardening — implemented, awaiting owner review (2026-12-18)
+
+Already in place from P1: SPA CSRF on every write including the auth gateway, Better Auth's Origin check, the trusted client IP (nginx, then X-Real-IP from Spring), gateway timeouts and body bound, nginx without access logs. P3 closes the rest. APIs used were checked in the pinned sources: Spring Security 7.2 `HeadersConfigurer` (CSP, referrer, permissions, COOP, CORP), Better Auth 1.7.30 `rateLimit.customRules` and default special rules (`api/rate-limiter`), and its logger (`@better-auth/core` `createLogger`: a custom `log` receives the message and the extra arguments separately).
+
+**Delivered**
+- Spring (`platform/security`): `RequestGuardFilter` (fetch metadata: cross-site and same-site writes 403; bodies over 256 KiB 413, undeclared length 411); security headers with a strict CSP on every response; Tomcat connection timeout 20 s.
+- Auth service: `/api/auth` bodies over 64 KiB 413, chunked 411; rate limits for invitations and organization creation (10 per minute); Better Auth logs reduced to messages (no arguments: no user IDs, emails or database values).
+- Dev stack: `DEV_FRONTEND=built` serves the production frontend from Spring, so the CSP applies locally; nginx proxy timeouts.
+- Playwright walkthrough (`e2e/tests/walkthrough.spec.ts`): every account and demo page as superadmin, superviewer, owner and plain member; fails on error alerts, failed requests, browser errors and CSP violations.
+
+**Tests (this container)**
+- `scripts/test.sh`: auth service 70/70 (4 new: log hygiene, body limits, rate limits, expired session); Spring 46/46 (6 new: headers and CSP, CSRF matrix with no effect, fetch metadata, body size, expired session, log hygiene).
+- `scripts/e2e.sh` against `DEV_FRONTEND=built` (strict CSP): 12/12; walkthrough against the Vite dev server: 3/3.
+
+**Decisions and deviations**
+- The CSP is sent by Spring, not nginx, so it is tested with the app; the Vite dev server serves without it (hot reload needs inline scripts).
+- A Spring Origin allowlist was not added: CSRF tokens, fetch metadata and Better Auth's Origin check cover it without per-app origin configuration.
+- Rate limits stay in Better Auth's memory storage (one process). Shared storage is a deployment task.
+
+**Next:** owner review, then P4 (tenant CRUD).
+
+### Dev logging and IDE debugging (added to the P3 PR, 2026-12-18)
+- `DEV_LOG_SQL` / `DEV_LOG_AUTH`: SQL statements (text only) and auth calls with durations, plus one summary line per request, in Spring (`DevLogging.kt`: DataSource proxy, auth client and gateway) and the auth service (`src/devlog.ts`: pg client wrapper, AsyncLocalStorage per request). Off by default; tested in `DevLoggingTest`.
+- `.run/` IntelliJ configurations for both Spring apps and the auth service; `DEV_EXTERNAL` leaves services out of `dev-start.sh` so the IDE can run them.
+
+**Measured** (dev stack, `owner@example.test` with 14 organization memberships, 2026-12-18). Opening `https://demo…/o/test-org` and pressing Ping:
+
+| Request | Auth calls (Spring) | SQL in the auth service | SQL in the demo app |
+|---|---|---|---|
+| `GET /api/auth/get-session` | 1 | 2 (session, user) | 0 |
+| `GET /api/auth/organization/list` | 1 | 2 + one per organization (16) | 0 |
+| `GET /api/organizations/{id}/ping` | 1 (`/internal/authorize`) | 7 (session and user twice, member, user, organization roles) | 0 |
+
+Two findings, not changed yet: Better Auth's `organization/list` loads each organization separately (N+1), and `/internal/authorize` resolves the session twice (once for the session, once inside `hasPermission`). Both are cheap at this size (1 to 2 ms per statement locally); candidates for P8 if they matter.
+
+## P4 (part 1) Customers — implemented, awaiting owner review (2026-12-18)
+
+The first tenant entity, and the owner's request to see a custom role at work on real data.
+
+**Delivered**
+- Demo app: `Customer` entity (24-hex ObjectId, `organization_id`, `@Version`, check constraint on the ID, unique `(organization_id, id)` as the target of project foreign keys), `CustomerRepository` extends `Repository` with scoped finders only, service with validation and version checks, REST API under `/api/organizations/{orgId}/customers` guarded by `customer:read|create|update|delete`.
+- Platform: `ApiException` with a handler (404, 422 `{errors}`, 409 `{currentVersion}`, 400 without parser details) and `ObjectIds.new()`.
+- Demo frontend: customers list with search, create, view and edit, delete with confirmation; offers only what the permissions hint allows; edit conflicts keep the user's edits ("Save my version anyway" or "Discard my edits and reload").
+- `scripts/test.sh` now runs every schema migration (`db-migrate.sh all`) before the Spring tests.
+
+**Tests (this container)**
+- `scripts/test.sh`: auth service 70/70; Spring 56/56 (new `CustomerApiTest`, 8 tests: CRUD, 409 with current version, 422 fields, other tenant's customer 404 and its list 403, malformed IDs 404, a custom role with `customer:read` that gains `update` on the next request, DB constraints, repository rule).
+- `scripts/e2e.sh`: 13/13 against the Vite dev server and against `DEV_FRONTEND=built` (strict CSP). New flow: owner creates and edits a customer; `customer-editor` (read) sees it read-only; the owner grants update in the account app; the member edits, and a second tab gets the conflict and saves anyway. The walkthrough covers the customers pages for every role.
+
+**Decisions and deviations**
+- `id` is `varchar(24)` with a check constraint, not `char(24)`: Hibernate's schema validation expects `varchar` for a `String`.
+- Delete takes the version as a query parameter (no body on DELETE).
+- After pulling, run `scripts/db-migrate.sh demo` to create the `customer` table in the dev database.
+
+**Next:** P4 part 2, projects (composite foreign key to customers, nested deep links).

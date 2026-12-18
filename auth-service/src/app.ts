@@ -4,6 +4,7 @@ import { toNodeHandler } from "better-auth/node";
 import type { Pool } from "pg";
 import { createAuth, createPool, type Auth } from "./auth.ts";
 import type { Env } from "./env.ts";
+import { withRequestStats } from "./devlog.ts";
 import { authorize, permissions, type Reply } from "./internal.ts";
 import type { Mailer } from "./mailer.ts";
 
@@ -38,6 +39,8 @@ async function isReady(pool: Pool): Promise<boolean> {
 }
 
 const MAX_INTERNAL_BODY = 16 * 1024;
+/** Same bound as the gateway's saas.auth-gateway.max-body-bytes. */
+const MAX_AUTH_BODY = 64 * 1024;
 
 /** Reads a small JSON body; undefined when it is missing, too large or malformed. */
 async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -73,8 +76,16 @@ export function createApp(env: Env, mailer?: Mailer): AuthApp {
   const auth = createAuth(env, pool, mailer);
   const authHandler = toNodeHandler(auth);
 
-  const server = createServer(async (req, res) => {
+  const server = createServer((req, res) => {
     const path = (req.url ?? "/").split("?", 1)[0] ?? "/";
+    if (env.devLogSql && !path.startsWith("/health/")) {
+      void withRequestStats(() => `${req.method} ${path} ${res.statusCode}`, () => handle(req, res, path));
+    } else {
+      void handle(req, res, path);
+    }
+  });
+
+  async function handle(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     try {
       if (path === "/health/live" && req.method === "GET") {
         json(res, 200, { status: "UP" });
@@ -82,7 +93,12 @@ export function createApp(env: Env, mailer?: Mailer): AuthApp {
         const ready = await isReady(pool);
         json(res, ready ? 200 : 503, { status: ready ? "UP" : "DOWN" });
       } else if (path.startsWith("/api/auth/")) {
-        await authHandler(req, res);
+        // Spring sends a declared length (AuthGatewayController); anything else is refused
+        // before Better Auth reads the body.
+        const length = Number(req.headers["content-length"] ?? 0);
+        if (req.headers["transfer-encoding"]) json(res, 411, { reason: "length_required" });
+        else if (!Number.isFinite(length) || length > MAX_AUTH_BODY) json(res, 413, { reason: "too_large" });
+        else await authHandler(req, res);
       } else if (path.startsWith("/internal/")) {
         if (!hasServiceToken(req, env.internalServiceToken)) {
           json(res, 401, { reason: "service_token" });
@@ -106,7 +122,7 @@ export function createApp(env: Env, mailer?: Mailer): AuthApp {
       if (!res.headersSent) json(res, 500, { reason: "internal_error" });
       else res.destroy();
     }
-  });
+  }
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
 

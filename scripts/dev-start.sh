@@ -4,6 +4,13 @@
 # Every app is served at https://<app>.<PUBLIC_DOMAIN>:<PUBLIC_PORT>.
 # Prerequisites, once: scripts/dev-secrets.sh, scripts/db-setup.sh, scripts/db-migrate.sh.
 # The stack never migrates on startup. Stop everything with Ctrl-C; logs are in .dev/logs/.
+#
+# DEV_FRONTEND=built serves each app's production frontend build from Spring instead of Vite, as
+# in production: Spring's security headers and strict CSP then apply to the pages (no hot reload).
+#
+# DEV_EXTERNAL="auth demo" leaves those services out (auth, or an app name for its Spring backend):
+# start them yourself, e.g. in the IDE's debugger (.run/ configurations); the script waits for them.
+# DEV_LOG_SQL=true and DEV_LOG_AUTH=true turn on development logging (GETTING-STARTED).
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 require_secrets
@@ -23,6 +30,12 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+external() { [[ " ${DEV_EXTERNAL:-} " == *" $1 "* ]]; }
+wait_external() { # name, url
+  echo "waiting for $1 from your IDE at $2 (DEV_EXTERNAL)"
+  wait_for "$2" 600 || die "$1 did not come up at $2"
+}
+
 start() { # name, command...
   local name="$1"; shift
   "$@" >"$DEV_DIR/logs/$name.log" 2>&1 &
@@ -38,10 +51,21 @@ else
   echo "mail sink   $MAIL_SINK_URL (external)"
 fi
 
-( auth_env auth_runtime; cd "$ROOT_DIR/auth-service"; exec node src/server.ts ) >"$DEV_DIR/logs/auth.log" 2>&1 &
-pids+=("$!")
-wait_for "http://127.0.0.1:$AUTH_PORT/health/ready" 30 || die "auth service not ready (see .dev/logs/auth.log; did you run db-migrate.sh?)"
+if external auth; then
+  wait_external "auth service" "http://127.0.0.1:$AUTH_PORT/health/ready"
+else
+  ( auth_env auth_runtime; cd "$ROOT_DIR/auth-service"; exec node src/server.ts ) >"$DEV_DIR/logs/auth.log" 2>&1 &
+  pids+=("$!")
+  wait_for "http://127.0.0.1:$AUTH_PORT/health/ready" 30 || die "auth service not ready (see .dev/logs/auth.log; did you run db-migrate.sh?)"
+fi
 echo "auth        http://127.0.0.1:$AUTH_PORT (private)"
+
+DEV_FRONTEND="${DEV_FRONTEND:-vite}"
+case "$DEV_FRONTEND" in vite | built) ;; *) die "DEV_FRONTEND must be vite or built" ;; esac
+if [ "$DEV_FRONTEND" = built ]; then
+  echo "building frontends (DEV_FRONTEND=built)"
+  for app in $APPS; do ( cd "$ROOT_DIR" && pnpm --silent --filter "$app-frontend" build ) || die "$app frontend build failed"; done
+fi
 
 echo "building Spring apps"
 ( cd "$ROOT_DIR" && $GRADLE --quiet bootJar ) || die "Spring build failed"
@@ -50,18 +74,27 @@ rm -rf "$DEV_DIR/nginx-apps" && mkdir -p "$DEV_DIR/nginx-apps"
 for app in $APPS; do
   port="$(app_port "$app")" vport="$(vite_port "$app")" host="$(app_host "$app")"
 
-  ( app_env; exec java -jar "$ROOT_DIR/apps/$app/backend/build/libs/app.jar" ) >"$DEV_DIR/logs/$app-spring.log" 2>&1 &
-  pids+=("$!")
-  wait_for "http://127.0.0.1:$port/actuator/health/readiness" 180 || die "$app Spring not ready (see .dev/logs/$app-spring.log)"
+  if external "$app"; then
+    wait_external "$app Spring" "http://127.0.0.1:$port/actuator/health/readiness"
+  else
+    ( app_env; exec java -jar "$ROOT_DIR/apps/$app/backend/build/libs/app.jar" ) >"$DEV_DIR/logs/$app-spring.log" 2>&1 &
+    pids+=("$!")
+    wait_for "http://127.0.0.1:$port/actuator/health/readiness" 180 || die "$app Spring not ready (see .dev/logs/$app-spring.log)"
+  fi
   echo "$app spring  http://127.0.0.1:$port (private)"
 
-  ( cd "$ROOT_DIR/apps/$app/frontend"; PUBLIC_HOST="$host" VITE_PORT="$vport" exec node_modules/.bin/vite ) \
-    >"$DEV_DIR/logs/$app-vite.log" 2>&1 &
-  pids+=("$!")
-  wait_for "http://127.0.0.1:$vport/" 60 || die "$app Vite not ready (see .dev/logs/$app-vite.log)"
+  if [ "$DEV_FRONTEND" = built ]; then
+    frontend_port="$port" # Spring serves the built frontend
+  else
+    frontend_port="$vport"
+    ( cd "$ROOT_DIR/apps/$app/frontend"; PUBLIC_HOST="$host" VITE_PORT="$vport" exec node_modules/.bin/vite ) \
+      >"$DEV_DIR/logs/$app-vite.log" 2>&1 &
+    pids+=("$!")
+    wait_for "http://127.0.0.1:$vport/" 60 || die "$app Vite not ready (see .dev/logs/$app-vite.log)"
+  fi
 
   sed -e "s|@DEV_DIR@|$DEV_DIR|g" -e "s|@HOST@|$host|g" -e "s|@PUBLIC_PORT@|$PUBLIC_PORT|g" \
-      -e "s|@APP_PORT@|$port|g" -e "s|@VITE_PORT@|$vport|g" \
+      -e "s|@APP_PORT@|$port|g" -e "s|@FRONTEND_PORT@|$frontend_port|g" \
       "$ROOT_DIR/dev/nginx/app-server.conf.template" > "$DEV_DIR/nginx-apps/$app.conf"
 done
 

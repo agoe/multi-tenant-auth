@@ -135,9 +135,31 @@ object TestAuth {
         return orgId
     }
 
+    /** Lets every session of the user expire now. */
+    fun expireSessions(email: String) {
+        auth { c ->
+            c.prepareStatement(
+                """UPDATE auth.session SET "expiresAt" = now() - interval '1 minute'
+                   WHERE "userId" = (SELECT id FROM auth."user" WHERE email = ?)""",
+            ).use {
+                it.setString(1, email.lowercase())
+                it.executeUpdate()
+            }
+        }
+    }
+
     fun createRole(cookie: String, organizationId: String, role: String, permission: Map<String, List<String>>) {
         val response = post("/organization/create-role", mapOf("organizationId" to organizationId, "role" to role, "permission" to permission), cookie)
         check(response.statusCode() == 200) { "create role ${response.statusCode()}: ${response.body()}" }
+    }
+
+    fun updateRole(cookie: String, organizationId: String, role: String, permission: Map<String, List<String>>) {
+        val response = post(
+            "/organization/update-role",
+            mapOf("organizationId" to organizationId, "roleName" to role, "data" to mapOf("permission" to permission)),
+            cookie,
+        )
+        check(response.statusCode() == 200) { "update role ${response.statusCode()}: ${response.body()}" }
     }
 
     /** Adds a membership directly (the invitation flow is covered by the auth-service tests). */

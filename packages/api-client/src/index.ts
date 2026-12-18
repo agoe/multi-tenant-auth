@@ -5,10 +5,13 @@
 export class ApiError extends Error {
   readonly status: number;
   readonly reason: string;
-  constructor(status: number, reason: string) {
+  /** The parsed error body, e.g. { errors } for 422 or { currentVersion } for 409. */
+  readonly body: Record<string, unknown>;
+  constructor(status: number, reason: string, body: Record<string, unknown> = {}) {
     super(`${status} ${reason}`);
     this.status = status;
     this.reason = reason;
+    this.body = body;
   }
 }
 
@@ -35,34 +38,49 @@ async function csrfHeader(): Promise<Record<string, string>> {
   return { "X-XSRF-TOKEN": decodeURIComponent(token) };
 }
 
-async function reasonOf(res: Response): Promise<string> {
+async function errorOf(res: Response): Promise<ApiError> {
+  let body: Record<string, unknown> = {};
   try {
-    const body = (await res.json()) as { reason?: string; code?: string; message?: string };
-    return body.reason ?? body.code ?? body.message ?? "error";
+    const parsed: unknown = await res.json();
+    if (parsed && typeof parsed === "object") body = parsed as Record<string, unknown>;
   } catch {
-    return "error";
+    // not JSON
   }
+  const reason = [body.reason, body.code, body.message].find((v): v is string => typeof v === "string") ?? "error";
+  return new ApiError(res.status, reason, body);
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(path, { credentials: "same-origin", headers: { accept: "application/json" } });
-  if (!res.ok) throw new ApiError(res.status, await reasonOf(res));
+  if (!res.ok) throw await errorOf(res);
   return (await res.json()) as T;
 }
 
-export async function apiPost<T>(path: string, body: unknown): Promise<T> {
-  const send = async () =>
-    fetch(path, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json", accept: "application/json", ...(await csrfHeader()) },
-      body: JSON.stringify(body),
-    });
-  const res = await send();
-  if (!res.ok) throw new ApiError(res.status, await reasonOf(res));
+async function apiWrite<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: {
+      accept: "application/json",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+      ...(await csrfHeader()),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) throw await errorOf(res);
   const text = await res.text();
   return (text ? JSON.parse(text) : null) as T;
 }
+
+export const apiPost = <T>(path: string, body: unknown) => apiWrite<T>("POST", path, body);
+export const apiPut = <T>(path: string, body: unknown) => apiWrite<T>("PUT", path, body);
+export const apiDelete = <T = null>(path: string) => apiWrite<T>("DELETE", path);
+
+/** 422 field errors, e.g. { name: "required" }. */
+export const fieldErrorsOf = (e: unknown): Record<string, string> =>
+  e instanceof ApiError && e.status === 422 && e.body.errors && typeof e.body.errors === "object"
+    ? (e.body.errors as Record<string, string>)
+    : {};
 
 export type PlatformRole = "user" | "superadmin" | "superviewer";
 
@@ -243,3 +261,37 @@ export function accountOrigin(): string {
   const { protocol, host } = window.location;
   return `${protocol}//${host.replace(/^[^.]+\./, "account.")}`;
 }
+
+/** Effective permissions in an organization: a UI hint, every request is authorized on its own. */
+export const organizationPermissions = (organizationId: string) =>
+  apiGet<Permission>(`/api/organizations/${encodeURIComponent(organizationId)}/permissions`);
+
+export const can = (permissions: Permission | undefined, resource: string, action: string) =>
+  permissions?.[resource]?.includes(action) ?? false;
+
+export interface Customer {
+  id: string;
+  name: string;
+  email: string | null;
+  /** A string so JavaScript never rounds it; send it back unchanged. */
+  version: string;
+  createdAt: string;
+}
+
+export interface CustomerInput {
+  name: string;
+  email: string | null;
+  version?: string;
+}
+
+export const customers = (organizationId: string) => {
+  const base = `/api/organizations/${encodeURIComponent(organizationId)}/customers`;
+  return {
+    list: (q = "", page = 0, size = 50) =>
+      apiGet<{ items: Customer[]; total: number }>(`${base}?${new URLSearchParams({ q, page: String(page), size: String(size) })}`),
+    get: (id: string) => apiGet<Customer>(`${base}/${encodeURIComponent(id)}`),
+    create: (input: CustomerInput) => apiPost<Customer>(base, { ...input, organizationId }),
+    update: (id: string, input: CustomerInput) => apiPut<Customer>(`${base}/${encodeURIComponent(id)}`, { ...input, organizationId }),
+    remove: (id: string, version: string) => apiDelete(`${base}/${encodeURIComponent(id)}?version=${encodeURIComponent(version)}`),
+  };
+};

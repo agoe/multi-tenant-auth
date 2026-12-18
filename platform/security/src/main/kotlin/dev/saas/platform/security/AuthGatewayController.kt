@@ -70,7 +70,7 @@ class AuthGatewayController(
 
         val reply =
             try {
-                http.send(upstream, HttpResponse.BodyHandlers.ofByteArray())
+                DevLog.authCall(request.method, "/api/auth$subPath", { http.send(upstream, HttpResponse.BodyHandlers.ofByteArray()) }) { it.statusCode() }
             } catch (_: IOException) {
                 return ApiErrors.write(response, 503, "auth_unavailable")
             } catch (_: InterruptedException) {

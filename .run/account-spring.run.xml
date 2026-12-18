@@ -1,0 +1,22 @@
+<component name="ProjectRunConfigurationManager">
+  <!-- The account app's Spring backend for the IDE debugger. Start the rest with
+       DEV_EXTERNAL="account" scripts/dev-start.sh (GETTING-STARTED "Debugging in IntelliJ").
+       The values are the defaults of scripts/lib.sh; change them here if you override those. -->
+  <configuration default="false" name="account (Spring)" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="dev.saas.account.AccountApplicationKt" />
+    <module name="saas-prototype.apps.account.backend.main" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <envs>
+      <env name="SECRETS_DIR" value="$PROJECT_DIR$/.secrets" />
+      <env name="AUTH_SERVICE_URL" value="http://127.0.0.1:3001" />
+      <env name="DB_HOST" value="127.0.0.1" />
+      <env name="DB_PORT" value="5432" />
+      <env name="DB_NAME" value="saas_dev" />
+      <env name="DEV_LOG_SQL" value="true" />
+      <env name="DEV_LOG_AUTH" value="true" />
+    </envs>
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

@@ -1,4 +1,4 @@
-# One app on its own host name. Placeholders: @DEV_DIR@ @HOST@ @PUBLIC_PORT@ @APP_PORT@ @VITE_PORT@
+# One app on its own host name. Placeholders: @DEV_DIR@ @HOST@ @PUBLIC_PORT@ @APP_PORT@ @FRONTEND_PORT@
 server {
   listen 127.0.0.1:@PUBLIC_PORT@ ssl;
   server_name @HOST@;
@@ -27,11 +27,15 @@ server {
   }
   location /api/ {
     proxy_pass http://127.0.0.1:@APP_PORT@;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 30s;
+    proxy_send_timeout 30s;
   }
 
-  # Development: everything else, HMR included, goes to this app's Vite dev server.
+  # Everything else: this app's Vite dev server (HMR included), or Spring serving the built
+  # frontend with DEV_FRONTEND=built.
   location / {
-    proxy_pass http://127.0.0.1:@VITE_PORT@;
+    proxy_pass http://127.0.0.1:@FRONTEND_PORT@;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;

@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { organization } from "better-auth/plugins";
 import { Pool } from "pg";
 import type { Env } from "./env.ts";
+import { logSql } from "./devlog.ts";
 import { createMailer, type Mailer } from "./mailer.ts";
 import { ac, MAX_ROLES_PER_ORGANIZATION, orgRoles } from "./access.ts";
 import { invitationMail, platform } from "./platform.ts";
@@ -18,7 +19,7 @@ export const INVITATION_EXPIRES_IN_SECONDS = 48 * 60 * 60;
 
 /** Pool restricted to the `auth` schema through search_path (the CLI does not create it; db/setup.sql does). */
 export function createPool(env: Env): Pool {
-  return new Pool({
+  const pool = new Pool({
     host: env.db.host,
     port: env.db.port,
     database: env.db.database,
@@ -28,6 +29,8 @@ export function createPool(env: Env): Pool {
     max: 10,
     connectionTimeoutMillis: 5_000,
   });
+  if (env.devLogSql) logSql(pool);
+  return pool;
 }
 
 export function createAuth(env: Env, pool: Pool = createPool(env), mailer: Mailer = createMailer(env)) {
@@ -60,14 +63,32 @@ export function createAuth(env: Env, pool: Pool = createPool(env), mailer: Maile
         await mailer({ to: user.email, subject: "Verify your email address", text: `Verify your email address: ${url}` });
       },
     },
+    // Messages only: the extra arguments Better Auth passes (user IDs, emails, roles, database
+    // errors with values) never reach the log. Errors are reduced to their name and code.
+    logger: {
+      level: "warn",
+      log: (level, message, ...args) => {
+        const errors = args
+          .filter((a): a is Error & { code?: unknown } => a instanceof Error)
+          .map((e) => (e.code ? `${e.name}(${String(e.code)})` : e.name));
+        const line = `[better-auth] ${level}: ${message}${errors.length ? ` [${errors.join(", ")}]` : ""}`;
+        (level === "error" ? console.error : console.warn)(line);
+      },
+    },
     // cookieCache deliberately not enabled: revocation must take effect on the next request.
     session: {},
     rateLimit: {
       enabled: true,
       // Same limit as Better Auth's built-in rule for /sign-up and /sign-in.
+      // Memory storage: one auth-service process. Several instances need shared storage
+      // (Better Auth secondaryStorage) before they can share the limits.
       customRules: {
         "/invitation/sign-up": { window: 10, max: 3 },
         "/invitation/details": { window: 10, max: 10 },
+        // Every invitation sends a mail.
+        "/organization/invite-member": { window: 60, max: 10 },
+        "/platform/organization/invite": { window: 60, max: 10 },
+        "/platform/organization/create": { window: 60, max: 10 },
       },
     },
     advanced: {
