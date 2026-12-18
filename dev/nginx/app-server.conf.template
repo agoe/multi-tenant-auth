@@ -39,5 +39,19 @@ server {
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
+    # A location with its own proxy_set_header inherits none from the server: repeat them.
+    proxy_set_header Host              $host;
+    proxy_set_header X-Forwarded-For   $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Host  $host:$server_port;
+    proxy_set_header X-Forwarded-Port  $server_port;
+    proxy_set_header X-Real-IP         "";
+    proxy_set_header Forwarded         "";
+    # Vite's HMR WebSocket is quiet between edits, and a background tab sends its 30 s pings
+    # late (browsers throttle timers there). nginx's default 60 s read timeout then closes the
+    # socket, and Vite answers the reconnect with a full page reload.
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
   }
 }
