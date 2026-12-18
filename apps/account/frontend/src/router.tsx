@@ -195,9 +195,9 @@ function CreateOrganization() {
   const router = useRouter();
   const { message, busy, onSubmit } = useAction(async (form) => {
     const name = field(form, "name");
-    const result = await createOrganization(name, field(form, "slug"), field(form, "ownerEmail"));
+    const result = await createOrganization(name, field(form, "slug"), field(form, "code").toUpperCase(), field(form, "ownerEmail"));
     await router.invalidate();
-    return `Created ${result.organization.name}. The owner invitation was sent.`;
+    return `Created ${result.organization.name} (${result.organization.code}). The owner invitation was sent.`;
   });
   return (
     <section>
@@ -208,6 +208,10 @@ function CreateOrganization() {
         </label>
         <label>
           Slug <input name="slug" required pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" maxLength={63} />
+        </label>
+        <label>
+          Code (4 letters A-Z, fixed once created; leave empty for a suggestion){" "}
+          <input name="code" pattern="[A-Za-z]{4}" minLength={4} maxLength={4} autoComplete="off" />
         </label>
         <label>
           Owner email <input name="ownerEmail" type="email" required />

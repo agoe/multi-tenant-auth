@@ -157,11 +157,11 @@ test("customers: a custom role sees them read-only, and can edit once the owner 
   await expect(page.getByText("Not a valid email address.")).toBeVisible();
   await page.getByLabel("Email", { exact: true }).fill("acme@example.test");
   await page.getByRole("button", { name: "Create" }).click();
-  await expect(page.getByRole("heading", { name: customer })).toBeVisible();
+  await expect(page.getByRole("heading", { name: customer, exact: true })).toBeVisible();
   await page.getByLabel("Name", { exact: true }).fill(`${customer} Ltd`);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Saved.");
-  await expect(page.getByRole("heading", { name: `${customer} Ltd` })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `${customer} Ltd`, exact: true })).toBeVisible();
   await signOut(page);
 
   // owner@example.test has customer-editor, which is customer:read by now: read-only.
@@ -207,8 +207,63 @@ test("customers: a custom role sees them read-only, and can edit once the owner 
   await expect(second.getByLabel("Name", { exact: true })).toHaveValue(`${customer} Two`);
   await second.getByRole("button", { name: "Save my version anyway" }).click();
   await expect(second.getByRole("status")).toHaveText("Saved.");
-  await expect(second.getByRole("heading", { name: `${customer} Two` })).toBeVisible();
+  await expect(second.getByRole("heading", { name: `${customer} Two`, exact: true })).toBeVisible();
   await second.close();
+});
+
+test("projects: created from their customer, nested links fall back level by level, and keep the customer", async ({ page }) => {
+  const customer = `Globex ${slug}`;
+  await page.goto(DEMO);
+  expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
+  await page.goto(`${DEMO}/o/${slug}/customers/new`);
+  await page.getByLabel("Name", { exact: true }).fill(customer);
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByRole("heading", { name: customer, exact: true })).toBeVisible();
+  const customerId = /\/customers\/([0-9a-f]{24})$/.exec(page.url())![1]!;
+
+  // The customer page lists its projects; a new project starts from there.
+  await expect(page.getByRole("heading", { name: `Projects of ${customer}` })).toBeVisible();
+  await expect(page.getByText("No projects yet.")).toBeVisible();
+  await page.getByRole("button", { name: "New project" }).click();
+  await expect(page.getByText(`Customer: ${customer}`)).toBeVisible();
+  await page.getByRole("button", { name: "Create" }).click(); // name missing: the browser refuses
+  await page.getByLabel("Name", { exact: true }).fill("Launch");
+  await page.getByLabel("Description").fill("First phase");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByRole("heading", { name: "Launch" })).toBeVisible();
+  const projectId = new RegExp(`/customers/${customerId}/projects/([0-9a-f]{24})$`).exec(page.url())![1]!;
+  await page.getByLabel("Status").selectOption("archived");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved.");
+
+  // Back on the customer: the project is listed; the customer cannot be deleted while it has one.
+  await page.getByRole("link", { name: customer }).click();
+  await expect(page.getByRole("table", { name: `Projects of ${customer}` }).getByRole("row", { name: /Launch/ })).toContainText("Archived");
+  await page.getByRole("button", { name: "Delete customer" }).click();
+  await page.getByRole("button", { name: "Yes, delete" }).click();
+  await expect(page.getByRole("alert")).toHaveText("This customer still has 1 project(s). Delete them first.");
+
+  // Nested deep links are checked level by level and fall back to the nearest valid page.
+  await page.goto(`${DEMO}/o/${slug}/customers/${customerId}/projects/${"0".repeat(24)}`);
+  await expect(page).toHaveURL(new RegExp(`/o/${slug}/customers/${customerId}\\?notice=project_not_found$`));
+  await expect(page.getByRole("status")).toContainText("That project does not exist here");
+  await page.goto(`${DEMO}/o/${slug}/customers/${"f".repeat(24)}/projects/${projectId}`);
+  await expect(page).toHaveURL(new RegExp(`/o/${slug}/customers\\?notice=customer_not_found$`));
+  await expect(page.getByRole("status")).toContainText("That customer does not exist here");
+  // The same project under another organization's slug does not exist there.
+  await page.goto(`${DEMO}/o/test-org/projects/${projectId}`);
+  await expect(page.getByRole("alert").first()).toBeVisible();
+
+  // The projects page finds it by name; the flat link opens it with its customer.
+  await page.goto(`${DEMO}/o/${slug}/projects`);
+  await page.getByLabel("Search projects by name").fill("laun");
+  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("link", { name: "Launch" }).click();
+  await expect(page).toHaveURL(new RegExp(`/o/${slug}/projects/${projectId}$`));
+  await expect(page.getByText(`Customer: ${customer}`)).toBeVisible();
+  await page.getByRole("button", { name: "Delete project" }).click();
+  await page.getByRole("button", { name: "Yes, delete" }).click();
+  await expect(page.getByRole("heading", { name: customer, exact: true })).toBeVisible();
 });
 
 test("invitations can be declined from the home page and from the invitation page", async ({ page }) => {
@@ -220,7 +275,7 @@ test("invitations can be declined from the home page and from the invitation pag
     await page.getByLabel("Slug").fill(`${slug}-${"bc"[i]}`);
     await page.getByLabel("Owner email").fill(ownerEmail);
     await page.getByRole("button", { name: "Create organization" }).click();
-    await expect(page.getByText(`Created ${name}.`)).toBeVisible();
+    await expect(page.getByText(`Created ${name} (`)).toBeVisible();
   }
   await signOut(page);
 

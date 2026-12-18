@@ -42,7 +42,7 @@ class TenantAuthorizationInterceptor(
         }
         return when (val result = authService.authorize(cookie, orgId, Permission(required.resource, required.action))) {
             is AuthorizationResult.Allowed -> {
-                request.setAttribute(PRINCIPAL, TenantPrincipal(result.userId, orgId))
+                request.setAttribute(PRINCIPAL, TenantPrincipal(result.userId, orgId, result.organizationCode))
                 true
             }
             AuthorizationResult.NoSession -> false.also { ApiErrors.write(response, 401, "no_session") }

@@ -13,7 +13,8 @@ import java.time.Duration
 
 /** Outcome of `POST /internal/authorize`; every failure mode is explicit so callers fail closed. */
 sealed interface AuthorizationResult {
-    data class Allowed(val userId: String, val organizationId: String) : AuthorizationResult
+    /** `organizationCode`: the organization's immutable 4-letter code, the business tables' tenant key. */
+    data class Allowed(val userId: String, val organizationId: String, val organizationCode: String) : AuthorizationResult
 
     data object NoSession : AuthorizationResult
 
@@ -52,8 +53,13 @@ class AuthServiceClient(
             json.path("allowed").asBoolean(false) -> {
                 val userId = json.path("userId").asString("")
                 val orgId = json.path("organizationId").asString("")
-                // The answer must be about the organization that was asked for.
-                if (userId.isEmpty() || orgId != organizationId) AuthorizationResult.Unavailable else AuthorizationResult.Allowed(userId, orgId)
+                val code = json.path("organizationCode").asString("")
+                // The answer must be about the organization that was asked for, with a well-formed code.
+                if (userId.isEmpty() || orgId != organizationId || !ORGANIZATION_CODE.matches(code)) {
+                    AuthorizationResult.Unavailable
+                } else {
+                    AuthorizationResult.Allowed(userId, orgId, code)
+                }
             }
             json.path("reason").asString() == "not_member" -> AuthorizationResult.NotMember
             json.path("reason").asString() == "missing_permission" -> AuthorizationResult.MissingPermission
@@ -101,3 +107,5 @@ class AuthServiceClient(
         }
     }
 }
+
+private val ORGANIZATION_CODE = Regex("^[A-Z]{4}$")

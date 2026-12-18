@@ -96,6 +96,8 @@ export interface Organization {
   id: string;
   name: string;
   slug: string;
+  /** Unique, immutable 4-letter code, e.g. ACME. */
+  code: string;
 }
 
 export interface InvitationDetails {
@@ -248,8 +250,14 @@ const platformAdmin: OrganizationAdmin = {
 export const organizationAdmin = (session: Session): OrganizationAdmin => (isSuperuser(session) ? platformAdmin : memberAdmin(session));
 
 /** Superadmins only: creates an organization and invites its first owner. */
-export const createOrganization = (name: string, slug: string, ownerEmail: string) =>
-  apiPost<{ organization: Organization; invitationId: string }>("/api/auth/platform/organization/create", { name, slug, ownerEmail });
+/** `code`: 4 letters, or empty for a suggestion from the name. */
+export const createOrganization = (name: string, slug: string, code: string, ownerEmail: string) =>
+  apiPost<{ organization: Organization; invitationId: string }>("/api/auth/platform/organization/create", {
+    name,
+    slug,
+    ...(code ? { code } : {}),
+    ownerEmail,
+  });
 
 /** The central account app's origin, derived from this app's host (<app>.<domain> -> account.<domain>). */
 export function accountOrigin(): string {
@@ -285,8 +293,45 @@ export const customers = (orgId: string) => {
     list: (q = "", page = 0, size = 50) =>
       apiGet<{ items: Customer[]; total: number }>(`${base}?${new URLSearchParams({ q, page: String(page), size: String(size) })}`),
     get: (id: string) => apiGet<Customer>(`${base}/${encodeURIComponent(id)}`),
-    create: (input: CustomerInput) => apiPost<Customer>(base, { ...input, orgId }),
-    update: (id: string, input: CustomerInput) => apiPut<Customer>(`${base}/${encodeURIComponent(id)}`, { ...input, orgId }),
+    create: (input: CustomerInput) => apiPost<Customer>(base, input),
+    update: (id: string, input: CustomerInput) => apiPut<Customer>(`${base}/${encodeURIComponent(id)}`, input),
+    remove: (id: string, version: string) => apiDelete(`${base}/${encodeURIComponent(id)}?version=${encodeURIComponent(version)}`),
+  };
+};
+
+export type ProjectStatus = "active" | "archived";
+
+export interface Project {
+  id: string;
+  customerId: string;
+  name: string;
+  description: string | null;
+  status: ProjectStatus;
+  /** A string so JavaScript never rounds it; send it back unchanged. */
+  version: string;
+  createdAt: string;
+}
+
+export interface ProjectInput {
+  name: string;
+  description: string | null;
+  status: ProjectStatus;
+  /** Create only: a project stays with its customer. */
+  customerId?: string;
+  version?: string;
+}
+
+export const projects = (orgId: string) => {
+  const base = `/api/organizations/${encodeURIComponent(orgId)}/projects`;
+  return {
+    list: (filter: { customerId?: string; q?: string } = {}, page = 0, size = 50) => {
+      const query = new URLSearchParams({ q: filter.q ?? "", page: String(page), size: String(size) });
+      if (filter.customerId) query.set("customerId", filter.customerId);
+      return apiGet<{ items: Project[]; total: number }>(`${base}?${query}`);
+    },
+    get: (id: string) => apiGet<Project>(`${base}/${encodeURIComponent(id)}`),
+    create: (input: ProjectInput) => apiPost<Project>(base, input),
+    update: (id: string, input: ProjectInput) => apiPut<Project>(`${base}/${encodeURIComponent(id)}`, input),
     remove: (id: string, version: string) => apiDelete(`${base}/${encodeURIComponent(id)}?version=${encodeURIComponent(version)}`),
   };
 };
@@ -330,8 +375,8 @@ export async function start(slug?: string, options: { invitations?: boolean } = 
       user: { ...me.user, emailVerified: true },
       session: { expiresAt: me.session.expiresAt },
     },
-    organizations: me.organizations.map(({ id, name, slug: s }) => ({ id, name, slug: s })),
-    organization: scoped ? { id: scoped.id, name: scoped.name, slug: scoped.slug } : null,
+    organizations: me.organizations.map(({ id, name, slug: s, code }) => ({ id, name, slug: s, code })),
+    organization: scoped ? { id: scoped.id, name: scoped.name, slug: scoped.slug, code: scoped.code } : null,
     permissions: scoped?.permissions ?? {},
     invitations: me.invitations ?? [],
   };

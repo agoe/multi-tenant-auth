@@ -99,6 +99,9 @@ export function createAuth(env: Env, pool: Pool = createPool(env), mailer: Maile
     plugins: [
       organization({
         ac,
+        // A unique, immutable 4-letter code per organization (db/auth-org-code.sql enforces it and
+        // suggests one from the name when an insert has none). Set only by the platform endpoint.
+        schema: { organization: { additionalFields: { code: { type: "string", required: false, input: false } } } },
         roles: orgRoles,
         dynamicAccessControl: { enabled: true, maximumRolesPerOrganization: MAX_ROLES_PER_ORGANIZATION },
         teams: { enabled: false },

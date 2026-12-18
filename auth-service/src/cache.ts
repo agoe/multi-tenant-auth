@@ -20,6 +20,7 @@ export interface CachedSession {
 export interface MembershipRow {
   organizationId: string;
   slug: string;
+  code: string;
   name: string;
   role: string;
 }
@@ -27,6 +28,7 @@ export interface MembershipRow {
 export interface OrganizationRow {
   id: string;
   slug: string;
+  code: string;
   name: string;
 }
 

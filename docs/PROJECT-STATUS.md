@@ -199,3 +199,20 @@ Also in this part:
 **Follow-up, deliberately not done now (owner decision 2026-12-18):** the account app's members and roles pages still call Better Auth directly (`organization/list-members`, `roles/catalog`): 6 to 7 SQL statements per call, not cached, because Better Auth reads session, user and member again for every endpoint. When those pages are rebuilt in the designed app, give them our own read endpoint in the auth service (for example `/internal/members` behind a Spring route), answered from the authorization cache: members of an organization with names and roles, and the role catalog, evicted by the existing `member`, `user` and `organizationRole` notifications. Writes (invite, change role, remove) stay on Better Auth's endpoints. Other option considered: Better Auth `secondaryStorage` backed by our cache.
 
 **Next:** P4 part 2b, projects.
+
+## P4 (part 2b) Projects and organization codes — implemented, awaiting owner review (2026-12-18)
+
+**Owner decisions (2026-12-18):** business tables name the tenant column `org` and store the organization's **4-letter code** (e.g. `ACME`) instead of its ID; codes are unique and never change; dev data may be thrown away. A customer with projects cannot be deleted (no cascade).
+
+**Delivered**
+- Organization codes: `db/auth-org-code.sql` (applied by `db-migrate.sh auth`) adds the rules to Better Auth's `organization.code`: filled in for existing organizations, `^[A-Z]{4}$`, unique, a trigger suggests one from the name when an insert has none and refuses any change. `/platform/organization/create` takes an optional code. Codes show in the organization picker and switcher, and in `/api/me`.
+- The auth service returns `organizationCode` with every allowed authorization; Spring checks it and exposes it as `TenantPrincipal.org`.
+- Customers and projects use `org` (the code) as tenant key; projects reference customers with the composite foreign key `(org, customer_id) → customer (org, id)`; trigram index on project names.
+- Projects API `/api/organizations/{orgId}/projects` (`project:*`): list (by customer, name search), get, create, update (customer fixed), delete, optimistic locking. Deleting a customer with projects: 409 `has_projects`.
+- Demo UI: Projects page with search, projects on each customer page, new project from a customer or with a customer choice, nested deep links `/o/{slug}/customers/{id}/projects/{projectId}` falling back level by level with a notice.
+
+**SQL per request (dev log):** customer, customer list, project, project list: 1 auth call (0 SQL in the auth service when warm) and 1 SQL each; the projects of one customer 2 SQL (the customer is checked first). A customer page with its projects: `/api/me`, the customer and its projects, 3 SQL in total.
+
+**Tests (this container):** auth service 90/90; Spring 68/68 (new `ProjectApiTest`: CRUD, 422, 409, cross-tenant read/write/list/reference, database refusal of a foreign customer, delete guard, custom role with project rights only); Playwright 14/14 (new projects flow with deep-link fallbacks; walkthrough includes the projects pages for every role).
+
+**After pulling:** throw away the demo data and migrate: `psql -d saas_dev -c "DROP TABLE IF EXISTS demo.project, demo.customer CASCADE"`, then `scripts/db-migrate.sh` (adds the codes and creates the new tables).

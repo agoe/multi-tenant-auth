@@ -123,6 +123,39 @@ test("superadmin creates an organization: no members, and the owner gets an invi
   assert.equal(ownerTry.status, 403);
 });
 
+test("organization codes: given or suggested from the name, 4 letters, unique, never changed", async () => {
+  const email = uniqueEmail("code-owner");
+  const letters = () => Array.from({ length: 4 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join("");
+  const code = letters();
+  const given = await json(await h.post("/platform/organization/create", { name: "Coded", slug: slug("coded"), code: code.toLowerCase(), ownerEmail: email }, superadmin));
+  assert.equal(given.status, 200, JSON.stringify(given.body));
+  assert.equal(given.body.organization.code, code, "upper-cased");
+  const taken = await h.post("/platform/organization/create", { name: "Coded 2", slug: slug("coded"), code, ownerEmail: email }, superadmin);
+  assert.equal(taken.status, 400);
+  for (const bad of ["ABC", "ABCDE", "AB1D", "ÄBCD"]) {
+    const res = await h.post("/platform/organization/create", { name: "Bad code", slug: slug("bad"), code: bad, ownerEmail: email }, superadmin);
+    assert.equal(res.status, 400, bad);
+  }
+  // Without a code, the database suggests one from the name; a second one with the same name differs.
+  const first = await json(await h.post("/platform/organization/create", { name: "Zylophon Werke", slug: slug("z"), ownerEmail: email }, superadmin));
+  const second = await json(await h.post("/platform/organization/create", { name: "Zylophon Werke", slug: slug("z"), ownerEmail: email }, superadmin));
+  assert.match(first.body.organization.code, /^ZYL[A-Z]$/);
+  assert.match(second.body.organization.code, /^ZYL[A-Z]$/);
+  assert.notEqual(first.body.organization.code, second.body.organization.code);
+  // Immutable and well-formed in the database itself.
+  const db = clientAs(h.env, h.env.db.user, h.env.db.password);
+  await db.connect();
+  try {
+    await assert.rejects(db.query(`UPDATE organization SET code = 'QQQQ' WHERE id = $1`, [given.body.organization.id]), /cannot be changed/);
+    await assert.rejects(db.query(`INSERT INTO organization (id, name, slug, code, "createdAt") VALUES ($1, 'x', $2, 'abcd', now())`, [
+      randomBytes(12).toString("hex"),
+      slug("raw"),
+    ]));
+  } finally {
+    await db.end();
+  }
+});
+
 // --- Invite-only accounts ------------------------------------------------------------------------
 
 test("a new user signs up from an invitation, starts verified, and becomes a member on accept", async () => {

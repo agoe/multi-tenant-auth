@@ -1,6 +1,8 @@
 # Multi-tenancy and persistence
 
-One business schema per app (for example `demo`; see [Multi-app](MULTI-APP.md)) with a mandatory `org_id` on every tenant-owned row. The `auth` schema is owned exclusively by Better Auth; there are no foreign keys across schemas. Spring stores Better Auth user and organization IDs as plain text references. The column is `org_id` (property `orgId`) in business tables; only Better Auth's own tables say `organizationId`.
+One business schema per app (for example `demo`; see [Multi-app](MULTI-APP.md)) with a mandatory `org` column on every tenant-owned row. The `auth` schema is owned exclusively by Better Auth; there are no foreign keys across schemas.
+
+**Tenant key (owner decision 2026-12-18):** business tables store the organization's **code**, a unique, immutable 4-letter code such as `ACME` (column `org`, `char(4)`-sized, check `^[A-Z]{4}$`), not its Better Auth ID. Rows are readable without a join across schemas. The code lives in `auth.organization.code` (`db/auth-org-code.sql`): given by the superadmin at creation or suggested from the name, unique, and a trigger refuses any change. The auth service returns it with every successful authorization (`organizationCode`); Spring puts it on `TenantPrincipal.org` and checks it is four letters. URLs keep the slug (client) and the ID (API); only the database rows use the code. Renaming an organization changes name and slug, never the code.
 
 ## Schema management
 Owner decision 2026-12-17: plain Hibernate schema maintenance for the start, no Flyway. `scripts/db-migrate.sh app` runs Spring once with profile `schema-update`: the app migration role, `ddl-auto=update`, no web server. It only adds missing tables and columns; it never drops, and it does not rename or change column types (those need manual SQL until Flyway is introduced). The runtime uses the app runtime role with `ddl-auto=validate`, so a missing schema step fails startup. Never `create` or `create-drop` against a persistent database.
@@ -34,13 +36,13 @@ interface CustomerRepository : Repository<Customer, String> {
 Illustrative; imports and validation omitted. Because IDs are assigned by the application, new entities are inserted through a service method that calls `EntityManager.persist` (or implements `Persistable`) so `save` does not issue a select-then-merge.
 
 ## Rules
-- The organization comes from the authorized route (`TenantPrincipal`), never from the request body. Reject bodies that carry a different `organizationId`.
+- The organization comes from the authorized route (`TenantPrincipal`), never from the request body. Reject bodies that carry a different `org`.
 - Every read, update, delete, count, search and export is scoped by organization. Updates and deletes load the row scoped by organization first, then apply changes.
 - Optimistic locking: clients send `version` (as a string, so JavaScript cannot lose precision) in the update body and as the `version` query parameter of a delete; a mismatch returns 409 with `currentVersion`, and the client keeps the user's edits and offers to save them anyway or to reload.
-- Nested deep links (`/o/{orgId}/customers?customer=…&project=…`): each ancestor is loaded scoped by organization and checked against its parent; a foreign or unknown ID counts as non-existent and the UI falls back to the valid prefix, as in the modern-spring-ui reference. The API exposes the scoped lookups the client needs to resolve the chain.
-- Business references use composite foreign keys, e.g. `project (org_id, customer_id) → customer (org_id, id)`, with a unique constraint on `customer (org_id, id)`. Cross-tenant references then fail in the database too.
-- Indexes lead with `org_id`.
-- Integration tests on real PostgreSQL in a throwaway database per test run on the local install, no Testcontainers (see ACCEPTANCE-CRITERIA). An architecture test (`CustomerApiTest`, a classpath scan of every repository in the app) fails the build if a repository extends `CrudRepository`/`JpaRepository` or has a finder without `OrganizationId`.
+- Nested deep links (`/o/{slug}/customers/{customerId}/projects/{projectId}`): each level is loaded scoped by organization and checked against its parent; a foreign or unknown ID counts as non-existent and the UI falls back to the nearest valid level with a notice (unknown customer: customer list; unknown project or one of another customer: that customer), as in the modern-spring-ui reference. `/o/{slug}/projects/{projectId}` opens a project directly.
+- Business references use composite foreign keys, e.g. `project (org, customer_id) → customer (org, id)`, with a unique constraint on `customer (org, id)` (`db/schema-extras.sql`). Cross-tenant references then fail in the database too. No cascade: a customer with projects cannot be deleted (409 `has_projects`).
+- Indexes lead with `org`. Name searches (`upper(name) LIKE '%…%'`) use trigram GIN indexes.
+- Integration tests on real PostgreSQL in a throwaway database per test run on the local install, no Testcontainers (see ACCEPTANCE-CRITERIA). An architecture test (`CustomerApiTest`, a classpath scan of every repository in the app) fails the build if a repository extends `CrudRepository`/`JpaRepository` or has a finder without `Org`.
 - RLS is optional defence in depth, evaluated after P4 (transaction-local `SET LOCAL`, pooled connections, a non-bypass runtime role).
 
 ## Routes and lifecycle

@@ -17,6 +17,9 @@ const pages = [
   `${DEMO}/o/second-org`,
   `${DEMO}/o/test-org/customers`,
   `${DEMO}/o/second-org/customers`,
+  `${DEMO}/o/test-org/projects`,
+  `${DEMO}/o/second-org/projects`,
+  `${DEMO}/o/test-org/projects/new`,
 ];
 
 for (const email of [SEED.superadmin, SEED.viewer, SEED.owner]) {

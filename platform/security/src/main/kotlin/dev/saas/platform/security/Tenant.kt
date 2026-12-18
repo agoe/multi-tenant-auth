@@ -15,6 +15,8 @@ annotation class RequiresPermission(val resource: String, val action: String)
 
 /**
  * The authorized caller of a tenant request. [organizationId] is the organization from the route
- * that was authorized, never from the body or the session's active organization.
+ * that was authorized, never from the body or the session's active organization. [org] is that
+ * organization's immutable 4-letter code, as the auth service answered it: the tenant key of the
+ * business tables (column `org`).
  */
-data class TenantPrincipal(val userId: String, val organizationId: String)
+data class TenantPrincipal(val userId: String, val organizationId: String, val org: String)

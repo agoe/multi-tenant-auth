@@ -10,14 +10,14 @@ CREATE INDEX IF NOT EXISTS customer_name_trgm_idx ON demo.customer USING gin (up
 @@
 
 -- A project belongs to a customer of its own organization (MULTI-TENANCY.md): composite foreign
--- key onto customer (org_id, id), whose unique key customer_org_id_key Hibernate creates.
+-- key onto customer (org, id), whose unique key customer_org_key Hibernate creates.
 -- No cascade: a customer with projects cannot be deleted.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'project_customer_fk' AND conrelid = 'demo.project'::regclass) THEN
     ALTER TABLE demo.project
-      ADD CONSTRAINT project_customer_fk FOREIGN KEY (org_id, customer_id)
-      REFERENCES demo.customer (org_id, id);
+      ADD CONSTRAINT project_customer_fk FOREIGN KEY (org, customer_id)
+      REFERENCES demo.customer (org, id);
   END IF;
 END
 $$;

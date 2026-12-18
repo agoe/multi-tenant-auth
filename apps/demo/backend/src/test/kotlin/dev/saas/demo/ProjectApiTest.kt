@@ -98,7 +98,7 @@ class ProjectApiTest(
             body("name" to "Ok") to "customerId",
             body("name" to "Ok", "customerId" to "nope") to "customerId",
             body("name" to "Ok", "customerId" to ObjectIds.new()) to "customerId",
-            body("name" to "Ok", "customerId" to customerId, "orgId" to otherOrgId) to "orgId",
+            body("name" to "Ok", "customerId" to customerId, "org" to "ZZZZ") to "org",
         )
         for ((payload, field) in cases) {
             val response = app.post(base(), payload, owner)
@@ -149,10 +149,10 @@ class ProjectApiTest(
         TestDatabase.connect("demo_runtime").use { c ->
             val error = assertFailsWith<SQLException> {
                 c.prepareStatement(
-                    "INSERT INTO demo.project (id, org_id, customer_id, name, status, created_at, version) VALUES (?, ?, ?, 'x', 'ACTIVE', now(), 0)",
+                    "INSERT INTO demo.project (id, org, customer_id, name, status, created_at, version) VALUES (?, ?, ?, 'x', 'ACTIVE', now(), 0)",
                 ).use {
                     it.setString(1, ObjectIds.new())
-                    it.setString(2, orgId)
+                    it.setString(2, TestAuth.organizationCode(orgId))
                     it.setString(3, foreignCustomerId)
                     it.executeUpdate()
                 }

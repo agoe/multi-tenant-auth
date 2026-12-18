@@ -35,21 +35,22 @@ import java.time.Instant
 /**
  * Projects (P4, MULTI-TENANCY.md): each belongs to one customer of the same organization. The
  * database holds that rule too, with the composite foreign key
- * (org_id, customer_id) -> customer (org_id, id) from db/schema-extras.sql:
+ * (org, customer_id) -> customer (org, id) from db/schema-extras.sql:
  * a project cannot point at another organization's customer, whatever the code does.
  */
 @Entity
 @Table(
     name = "project",
     indexes = [
-        Index(name = "project_org_customer_name_idx", columnList = "org_id, customer_id, name"),
-        Index(name = "project_org_name_idx", columnList = "org_id, name"),
+        Index(name = "project_org_customer_name_idx", columnList = "org, customer_id, name"),
+        Index(name = "project_org_name_idx", columnList = "org, name"),
     ],
 )
 @Check(name = "project_id_format", constraints = "id ~ '^[0-9a-f]{24}$'")
+@Check(name = "project_org_format", constraints = "org ~ '^[A-Z]{4}$'")
 class Project(
     id: String,
-    orgId: String,
+    org: String,
     customerId: String,
     @Column(nullable = false, length = NAME_MAX) var name: String,
     @Column(length = DESCRIPTION_MAX) var description: String?,
@@ -63,8 +64,9 @@ class Project(
     var id: String = id
         protected set
 
-    @Column(name = "org_id", nullable = false, updatable = false)
-    var orgId: String = orgId
+    /** The organization's 4-letter code (TenantPrincipal.org), the tenant key. */
+    @Column(name = "org", nullable = false, updatable = false, length = 4)
+    var org: String = org
         protected set
 
     /** A project stays with its customer: moving it would be a new project. */
@@ -88,18 +90,18 @@ enum class ProjectStatus { ACTIVE, ARCHIVED }
 
 /** Scoped methods only (see CustomerRepository). */
 interface ProjectRepository : Repository<Project, String> {
-    fun findByIdAndOrgId(id: String, orgId: String): Project?
+    fun findByIdAndOrg(id: String, org: String): Project?
 
-    fun findAllByOrgIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(orgId: String, name: String, pageable: Pageable): Page<Project>
+    fun findAllByOrgAndNameContainingIgnoreCaseOrderByNameAscIdAsc(org: String, name: String, pageable: Pageable): Page<Project>
 
-    fun findAllByOrgIdAndCustomerIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(
-        orgId: String,
+    fun findAllByOrgAndCustomerIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(
+        org: String,
         customerId: String,
         name: String,
         pageable: Pageable,
     ): Page<Project>
 
-    fun countByOrgIdAndCustomerId(orgId: String, customerId: String): Long
+    fun countByOrgAndCustomerId(org: String, customerId: String): Long
 
     fun delete(project: Project)
 }
@@ -111,7 +113,7 @@ class ProjectInput(
     val status: String? = null,
     val customerId: String? = null,
     val version: String? = null,
-    val orgId: String? = null,
+    val org: String? = null,
 )
 
 @Service
@@ -121,30 +123,30 @@ class ProjectService(
     private val entityManager: EntityManager,
 ) {
     @Transactional(readOnly = true)
-    fun list(orgId: String, customerId: String?, query: String?, page: Int, size: Int): Page<Project> {
+    fun list(org: String, customerId: String?, query: String?, page: Int, size: Int): Page<Project> {
         val pageable = PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, 100))
         val q = query?.trim().orEmpty().take(100)
-        if (customerId == null) return projects.findAllByOrgIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(orgId, q, pageable)
+        if (customerId == null) return projects.findAllByOrgAndNameContainingIgnoreCaseOrderByNameAscIdAsc(org, q, pageable)
         // Another organization's customer does not exist here: 404, as for its URL.
-        customer(orgId, customerId) ?: throw ApiException.notFound()
-        return projects.findAllByOrgIdAndCustomerIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(orgId, customerId, q, pageable)
+        customer(org, customerId) ?: throw ApiException.notFound()
+        return projects.findAllByOrgAndCustomerIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(org, customerId, q, pageable)
     }
 
     @Transactional(readOnly = true)
-    fun get(orgId: String, id: String): Project = find(orgId, id)
+    fun get(org: String, id: String): Project = find(org, id)
 
     @Transactional
-    fun create(orgId: String, input: ProjectInput): Project {
-        val valid = validate(orgId, input, creating = true)
-        val project = Project(ObjectIds.new(), orgId, valid.customerId!!, valid.name, valid.description, valid.status)
+    fun create(org: String, input: ProjectInput): Project {
+        val valid = validate(org, input, creating = true)
+        val project = Project(ObjectIds.new(), org, valid.customerId!!, valid.name, valid.description, valid.status)
         entityManager.persist(project)
         return project
     }
 
     @Transactional
-    fun update(orgId: String, id: String, input: ProjectInput): Project {
-        val project = find(orgId, id)
-        val valid = validate(orgId, input, creating = false)
+    fun update(org: String, id: String, input: ProjectInput): Project {
+        val project = find(org, id)
+        val valid = validate(org, input, creating = false)
         if (input.customerId != null && input.customerId != project.customerId) throw ApiException.invalid(mapOf("customerId" to "immutable"))
         checkVersion(project, input.version)
         project.name = valid.name
@@ -155,21 +157,21 @@ class ProjectService(
     }
 
     @Transactional
-    fun delete(orgId: String, id: String, version: String?) {
-        val project = find(orgId, id)
+    fun delete(org: String, id: String, version: String?) {
+        val project = find(org, id)
         checkVersion(project, version)
         projects.delete(project)
     }
 
     @Transactional(readOnly = true)
-    fun countForCustomer(orgId: String, customerId: String): Long = projects.countByOrgIdAndCustomerId(orgId, customerId)
+    fun countForCustomer(org: String, customerId: String): Long = projects.countByOrgAndCustomerId(org, customerId)
 
-    private fun customer(orgId: String, id: String): Customer? =
-        if (ObjectIds.isValid(id)) customers.findByIdAndOrgId(id, orgId) else null
+    private fun customer(org: String, id: String): Customer? =
+        if (ObjectIds.isValid(id)) customers.findByIdAndOrg(id, org) else null
 
-    private fun find(orgId: String, id: String): Project {
+    private fun find(org: String, id: String): Project {
         if (!ObjectIds.isValid(id)) throw ApiException.notFound()
-        return projects.findByIdAndOrgId(id, orgId) ?: throw ApiException.notFound()
+        return projects.findByIdAndOrg(id, org) ?: throw ApiException.notFound()
     }
 
     private fun checkVersion(project: Project, version: String?) {
@@ -178,7 +180,7 @@ class ProjectService(
 
     private class Valid(val name: String, val description: String?, val status: ProjectStatus, val customerId: String?)
 
-    private fun validate(orgId: String, input: ProjectInput, creating: Boolean): Valid {
+    private fun validate(org: String, input: ProjectInput, creating: Boolean): Valid {
         val errors = linkedMapOf<String, String>()
         val name = input.name?.trim().orEmpty()
         val description = input.description?.trim()?.ifEmpty { null }
@@ -193,12 +195,12 @@ class ProjectService(
             // A customer of this organization only. Unknown, malformed and foreign look alike.
             when {
                 input.customerId.isNullOrEmpty() -> errors["customerId"] = "required"
-                customer(orgId, input.customerId) == null -> errors["customerId"] = "not_found"
+                customer(org, input.customerId) == null -> errors["customerId"] = "not_found"
             }
         } else if (input.version?.toLongOrNull() == null) {
             errors["version"] = "required"
         }
-        if (input.orgId != null && input.orgId != orgId) errors["orgId"] = "mismatch"
+        if (input.org != null && input.org != org) errors["org"] = "mismatch"
         if (errors.isNotEmpty()) throw ApiException.invalid(errors)
         return Valid(name, description, status, input.customerId)
     }
@@ -217,29 +219,29 @@ class ProjectController(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
     ): Map<String, Any> {
-        val result = service.list(principal.organizationId, customerId, q, page, size)
+        val result = service.list(principal.org, customerId, q, page, size)
         return mapOf("items" to result.content.map(::json), "total" to result.totalElements)
     }
 
     @GetMapping("/api/organizations/{orgId}/projects/{id}")
     @RequiresPermission(resource = "project", action = "read")
-    fun get(principal: TenantPrincipal, @PathVariable id: String) = json(service.get(principal.organizationId, id))
+    fun get(principal: TenantPrincipal, @PathVariable id: String) = json(service.get(principal.org, id))
 
     @PostMapping("/api/organizations/{orgId}/projects")
     @RequiresPermission(resource = "project", action = "create")
     @ResponseStatus(HttpStatus.CREATED)
-    fun create(principal: TenantPrincipal, @RequestBody input: ProjectInput) = json(service.create(principal.organizationId, input))
+    fun create(principal: TenantPrincipal, @RequestBody input: ProjectInput) = json(service.create(principal.org, input))
 
     @PutMapping("/api/organizations/{orgId}/projects/{id}")
     @RequiresPermission(resource = "project", action = "update")
     fun update(principal: TenantPrincipal, @PathVariable id: String, @RequestBody input: ProjectInput) =
-        json(service.update(principal.organizationId, id, input))
+        json(service.update(principal.org, id, input))
 
     @DeleteMapping("/api/organizations/{orgId}/projects/{id}")
     @RequiresPermission(resource = "project", action = "delete")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(principal: TenantPrincipal, @PathVariable id: String, @RequestParam(required = false) version: String?) =
-        service.delete(principal.organizationId, id, version)
+        service.delete(principal.org, id, version)
 
     private fun json(p: Project) =
         mapOf(
