@@ -11,6 +11,7 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.Ordered
+import org.springframework.core.env.Environment
 import org.springframework.web.filter.OncePerRequestFilter
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.InvocationTargetException
@@ -125,17 +126,26 @@ class DevLogConfig(properties: DevLogProperties) {
             },
         ).apply { order = Ordered.HIGHEST_PRECEDENCE }
 
-    /** Wraps the app's DataSource when SQL logging is on (apps without a database have none). */
-    @Bean
-    fun devLogDataSourceWrapper(properties: DevLogProperties): BeanPostProcessor =
-        object : BeanPostProcessor {
-            override fun postProcessAfterInitialization(bean: Any, beanName: String): Any =
-                if (properties.sql && bean is DataSource) timed(bean, DataSource::class.java) else bean
-        }
+    companion object {
+        /**
+         * Wraps the app's DataSource when SQL logging is on (apps without a database have none).
+         * Static and reading the Environment, so creating this post-processor early does not pull
+         * other beans in before post-processing (Spring warns about that otherwise).
+         */
+        @Bean
+        @JvmStatic
+        fun devLogDataSourceWrapper(environment: Environment): BeanPostProcessor =
+            object : BeanPostProcessor {
+                override fun postProcessAfterInitialization(bean: Any, beanName: String): Any =
+                    if (bean is DataSource && environment.getProperty("saas.dev-log.sql", Boolean::class.java, false)) {
+                        timed(bean, DataSource::class.java)
+                    } else {
+                        bean
+                    }
+            }
 
-    private companion object {
         /** JDK proxies: DataSource -> Connection -> Statement; execute* calls are timed. */
-        fun <T : Any> timed(target: T, type: Class<T>, sql: String? = null): T {
+        private fun <T : Any> timed(target: T, type: Class<T>, sql: String? = null): T {
             val handler =
                 InvocationHandler { _, method, args ->
                     val start = System.nanoTime()
@@ -160,7 +170,7 @@ class DevLogConfig(properties: DevLogProperties) {
         }
 
         @Suppress("UNCHECKED_CAST")
-        fun statementType(statement: Statement): Class<Statement> =
+        private fun statementType(statement: Statement): Class<Statement> =
             (if (statement is java.sql.CallableStatement) java.sql.CallableStatement::class.java else java.sql.PreparedStatement::class.java)
                 as Class<Statement>
     }

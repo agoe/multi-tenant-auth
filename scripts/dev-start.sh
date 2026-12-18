@@ -158,12 +158,17 @@ for app in $APPS; do
 done
 
 # Watch the processes; works with the bash 3.2 that ships with macOS (no wait -n).
-exited() { # prints the name of the first process that has exited
+# Job control was only needed to give each service its own process group; with it on, bash keeps
+# moving later subshells into new groups, which macOS can refuse ("child setpgid ... not
+# permitted"). The loop below also avoids subshells: it sets $gone instead of printing.
+set +m
+gone=""
+exited() { # sets gone to the name of the first process that has exited
   local i
-  for i in "${!pids[@]}"; do kill -0 "${pids[$i]}" 2>/dev/null || { echo "${names[$i]}"; return 0; }; done
+  for i in "${!pids[@]}"; do kill -0 "${pids[$i]}" 2>/dev/null || { gone="${names[$i]}"; return 0; }; done
   return 1
 }
-while ! gone="$(exited)"; do sleep 2; done
+while ! exited; do sleep 2; done
 show_log "$gone"
 echo "$gone exited; stopping the stack (see .dev/logs/$gone.log)" >&2
 exit 1
