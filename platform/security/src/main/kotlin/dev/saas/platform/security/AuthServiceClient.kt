@@ -75,7 +75,7 @@ class AuthServiceClient(
                 .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
                 .build()
         return try {
-            val response = http.send(request, HttpResponse.BodyHandlers.ofString())
+            val response = DevLog.authCall("POST", path, { http.send(request, HttpResponse.BodyHandlers.ofString()) }) { it.statusCode() }
             if (response.statusCode() >= 500) return null
             val json = runCatching { objectMapper.readTree(response.body()) }.getOrNull()
             response.statusCode() to json

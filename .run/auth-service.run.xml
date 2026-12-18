@@ -1,0 +1,24 @@
+<component name="ProjectRunConfigurationManager">
+  <!-- The auth service for the IDE debugger (Node.js run configuration: IntelliJ IDEA Ultimate or
+       the Node.js plugin). Start the rest with DEV_EXTERNAL="auth" scripts/dev-start.sh
+       (GETTING-STARTED "Debugging in IntelliJ"). Values are the defaults of scripts/lib.sh. -->
+  <configuration default="false" name="auth-service (Node)" type="NodeJSConfigurationType" path-to-js-file="src/server.ts" working-dir="$PROJECT_DIR$/auth-service">
+    <envs>
+      <env name="AUTH_HOST" value="127.0.0.1" />
+      <env name="AUTH_PORT" value="3001" />
+      <env name="AUTH_DB_HOST" value="127.0.0.1" />
+      <env name="AUTH_DB_PORT" value="5432" />
+      <env name="AUTH_DB_NAME" value="saas_dev" />
+      <env name="AUTH_DB_USER" value="auth_runtime" />
+      <env name="AUTH_DB_PASSWORD_FILE" value="$PROJECT_DIR$/.secrets/auth_runtime_password" />
+      <env name="BETTER_AUTH_SECRET_FILE" value="$PROJECT_DIR$/.secrets/better_auth_secret" />
+      <env name="INTERNAL_SERVICE_TOKEN_FILE" value="$PROJECT_DIR$/.secrets/internal_service_token" />
+      <env name="PUBLIC_BASE_URL" value="https://account.saas.localhost:8443" />
+      <env name="AUTH_TRUSTED_ORIGINS" value="https://account.saas.localhost:8443,https://demo.saas.localhost:8443" />
+      <env name="AUTH_COOKIE_DOMAIN" value="saas.localhost" />
+      <env name="MAIL_SINK_URL" value="http://127.0.0.1:8025" />
+      <env name="DEV_LOG_SQL" value="true" />
+    </envs>
+    <method v="2" />
+  </configuration>
+</component>

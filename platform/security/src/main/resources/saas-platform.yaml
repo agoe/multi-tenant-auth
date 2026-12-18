@@ -21,6 +21,10 @@ server:
 saas:
   auth-service:
     url: "${AUTH_SERVICE_URL:http://127.0.0.1:3001}"
+  # Development logging (DevLogging.kt), off unless DEV_LOG_SQL / DEV_LOG_AUTH are true.
+  dev-log:
+    sql: ${DEV_LOG_SQL:false}
+    auth: ${DEV_LOG_AUTH:false}
 
 management:
   endpoints:

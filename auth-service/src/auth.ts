@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { organization } from "better-auth/plugins";
 import { Pool } from "pg";
 import type { Env } from "./env.ts";
+import { logSql } from "./devlog.ts";
 import { createMailer, type Mailer } from "./mailer.ts";
 import { ac, MAX_ROLES_PER_ORGANIZATION, orgRoles } from "./access.ts";
 import { invitationMail, platform } from "./platform.ts";
@@ -18,7 +19,7 @@ export const INVITATION_EXPIRES_IN_SECONDS = 48 * 60 * 60;
 
 /** Pool restricted to the `auth` schema through search_path (the CLI does not create it; db/setup.sql does). */
 export function createPool(env: Env): Pool {
-  return new Pool({
+  const pool = new Pool({
     host: env.db.host,
     port: env.db.port,
     database: env.db.database,
@@ -28,6 +29,8 @@ export function createPool(env: Env): Pool {
     max: 10,
     connectionTimeoutMillis: 5_000,
   });
+  if (env.devLogSql) logSql(pool);
+  return pool;
 }
 
 export function createAuth(env: Env, pool: Pool = createPool(env), mailer: Mailer = createMailer(env)) {

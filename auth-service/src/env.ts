@@ -14,6 +14,8 @@ export interface Env {
   cookieDomain: string;
   /** Development mail sink (Mailpit HTTP send API). Mail is never dropped silently. */
   mailSinkUrl: string;
+  /** DEV_LOG_SQL=true: log every SQL statement (text and duration) and a summary per request. */
+  devLogSql: boolean;
   db: {
     host: string;
     port: number;
@@ -108,6 +110,7 @@ export function loadEnv(src: Source = process.env): Env {
     trustedOrigins: trustedOrigins(src, publicBaseUrl),
     cookieDomain: cookieDomain(src, trustedOrigins(src, publicBaseUrl)),
     mailSinkUrl: httpUrl(src, "MAIL_SINK_URL"),
+    devLogSql: src.DEV_LOG_SQL?.trim() === "true",
     betterAuthSecret: secretFile(src, "BETTER_AUTH_SECRET", 32),
     internalServiceToken: secretFile(src, "INTERNAL_SERVICE_TOKEN", 32),
     db: {

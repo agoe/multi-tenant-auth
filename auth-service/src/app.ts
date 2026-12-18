@@ -4,6 +4,7 @@ import { toNodeHandler } from "better-auth/node";
 import type { Pool } from "pg";
 import { createAuth, createPool, type Auth } from "./auth.ts";
 import type { Env } from "./env.ts";
+import { withRequestStats } from "./devlog.ts";
 import { authorize, permissions, type Reply } from "./internal.ts";
 import type { Mailer } from "./mailer.ts";
 
@@ -75,8 +76,16 @@ export function createApp(env: Env, mailer?: Mailer): AuthApp {
   const auth = createAuth(env, pool, mailer);
   const authHandler = toNodeHandler(auth);
 
-  const server = createServer(async (req, res) => {
+  const server = createServer((req, res) => {
     const path = (req.url ?? "/").split("?", 1)[0] ?? "/";
+    if (env.devLogSql && !path.startsWith("/health/")) {
+      void withRequestStats(() => `${req.method} ${path} ${res.statusCode}`, () => handle(req, res, path));
+    } else {
+      void handle(req, res, path);
+    }
+  });
+
+  async function handle(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     try {
       if (path === "/health/live" && req.method === "GET") {
         json(res, 200, { status: "UP" });
@@ -113,7 +122,7 @@ export function createApp(env: Env, mailer?: Mailer): AuthApp {
       if (!res.headersSent) json(res, 500, { reason: "internal_error" });
       else res.destroy();
     }
-  });
+  }
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
 

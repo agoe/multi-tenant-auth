@@ -131,3 +131,17 @@ Already in place from P1: SPA CSRF on every write including the auth gateway, Be
 - Rate limits stay in Better Auth's memory storage (one process). Shared storage is a deployment task.
 
 **Next:** owner review, then P4 (tenant CRUD).
+
+### Dev logging and IDE debugging (added to the P3 PR, 2026-12-18)
+- `DEV_LOG_SQL` / `DEV_LOG_AUTH`: SQL statements (text only) and auth calls with durations, plus one summary line per request, in Spring (`DevLogging.kt`: DataSource proxy, auth client and gateway) and the auth service (`src/devlog.ts`: pg client wrapper, AsyncLocalStorage per request). Off by default; tested in `DevLoggingTest`.
+- `.run/` IntelliJ configurations for both Spring apps and the auth service; `DEV_EXTERNAL` leaves services out of `dev-start.sh` so the IDE can run them.
+
+**Measured** (dev stack, `owner@example.test` with 14 organization memberships, 2026-12-18). Opening `https://demo…/o/test-org` and pressing Ping:
+
+| Request | Auth calls (Spring) | SQL in the auth service | SQL in the demo app |
+|---|---|---|---|
+| `GET /api/auth/get-session` | 1 | 2 (session, user) | 0 |
+| `GET /api/auth/organization/list` | 1 | 2 + one per organization (16) | 0 |
+| `GET /api/organizations/{id}/ping` | 1 (`/internal/authorize`) | 7 (session and user twice, member, user, organization roles) | 0 |
+
+Two findings, not changed yet: Better Auth's `organization/list` loads each organization separately (N+1), and `/internal/authorize` resolves the session twice (once for the session, once inside `hasPermission`). Both are cheap at this size (1 to 2 ms per statement locally); candidates for P8 if they matter.
