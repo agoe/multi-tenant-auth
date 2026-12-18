@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 /** P1 gate: gateway allowlist, CSRF on forwarded routes, cookies through the gateway, revocation. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AuthGatewayTest(
-    @LocalServerPort private val port: Int,
+    @param:LocalServerPort private val port: Int,
 ) {
     private val app = AppClient(port)
 
