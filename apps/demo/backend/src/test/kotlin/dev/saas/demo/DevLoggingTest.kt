@@ -28,17 +28,32 @@ class DevLoggingTest(
         val orgId = TestAuth.createOrganization(cookie, "devlog")
         app.get("/api/organizations/$orgId/ping", cookie)
         app.get("/api/auth/get-session", cookie)
-        val logs = output.all
+        // The summary is written when the filter finishes, which can be just after the client has
+        // read the response: wait for it rather than race it.
+        val summary = Regex("request GET /api/organizations/$orgId/ping 200 in [0-9.]+ ms: 1 auth call\\(s\\)")
+        val logs = awaitLogs(output) { summary.containsMatchIn(it) }
         assertTrue(logs.contains("auth POST /internal/authorize -> 200"), "authorize call logged")
         assertTrue(logs.contains("auth GET /api/auth/get-session -> 200"), "gateway call logged")
-        assertTrue(Regex("request GET /api/organizations/$orgId/ping 200 in [0-9.]+ ms: 1 auth call\\(s\\)").containsMatchIn(logs), "summary logged")
+        assertTrue(summary.containsMatchIn(logs), "summary logged")
         assertFalse(logs.contains(cookie.substringAfter('=').substringBefore('.')), "no session token")
     }
 
     @Test
     fun `SQL statements are logged without parameter values`(output: CapturedOutput) {
-        // The readiness probe checks the database through the wrapped DataSource.
-        app.get("/actuator/health/readiness")
-        assertTrue(Regex("sql [0-9.]+ ms: ").containsMatchIn(output.all), "a statement was logged")
+        // Listing customers runs a query with the organization ID as a parameter.
+        val cookie = TestAuth.verifiedUser()
+        val orgId = TestAuth.createOrganization(cookie, "devlogsql")
+        app.get("/api/organizations/$orgId/customers", cookie)
+        val statement = Regex("sql [0-9.]+ ms: select .*customer.*")
+        val logs = awaitLogs(output) { statement.containsMatchIn(it) }
+        assertTrue(statement.containsMatchIn(logs), "a statement was logged")
+        val sqlLines = logs.lines().filter { "sql " in it && " ms: " in it }
+        assertFalse(sqlLines.any { orgId in it }, "no parameter values")
+    }
+
+    private fun awaitLogs(output: CapturedOutput, done: (String) -> Boolean): String {
+        val until = System.nanoTime() + 5_000_000_000
+        while (!done(output.all) && System.nanoTime() < until) Thread.sleep(25)
+        return output.all
     }
 }

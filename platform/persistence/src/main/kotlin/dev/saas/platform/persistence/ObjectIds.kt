@@ -21,7 +21,7 @@ object ObjectIds {
         processPart.copyInto(bytes, 4)
         val count = counter.getAndIncrement()
         for (i in 0..2) bytes[9 + i] = (count ushr (16 - 8 * i)).toByte()
-        return bytes.joinToString("") { "%02x".format(it) }
+        return bytes.joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
     }
 
     fun isValid(id: String?): Boolean = id != null && PATTERN.matches(id)

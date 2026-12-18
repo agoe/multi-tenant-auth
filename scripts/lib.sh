@@ -3,6 +3,18 @@
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ROOT_DIR
+
+# Local overrides, e.g. other ports: copy dev.env.example to dev.env (not committed) and edit it.
+# Lines are KEY=value; a variable already set in the environment wins over the file.
+if [ -f "$ROOT_DIR/dev.env" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in '' | '#'*) continue ;; esac
+    key="${line%%=*}" value="${line#*=}"
+    [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "error: dev.env: bad line: $line" >&2; exit 1; }
+    [ -n "${!key+x}" ] || export "$key=$value"
+  done <"$ROOT_DIR/dev.env"
+  unset line key value
+fi
 export SECRETS_DIR="${SECRETS_DIR:-$ROOT_DIR/.secrets}"
 export DEV_DIR="${DEV_DIR:-$ROOT_DIR/.dev}"
 
@@ -40,18 +52,20 @@ export MAILPIT_UI_PORT="${MAILPIT_UI_PORT:-8025}"
 MAIL_SINK_URL_SET="${MAIL_SINK_URL:+yes}"
 export MAIL_SINK_URL="${MAIL_SINK_URL:-http://127.0.0.1:$MAILPIT_UI_PORT}"
 
-# Local ports per app: Spring and Vite.
+# Local ports per app: Spring (read by the app's application.yaml) and Vite.
+export DEMO_PORT="${DEMO_PORT:-8080}" ACCOUNT_PORT="${ACCOUNT_PORT:-8081}"
+export DEMO_VITE_PORT="${DEMO_VITE_PORT:-5173}" ACCOUNT_VITE_PORT="${ACCOUNT_VITE_PORT:-5174}"
 app_port() {
   case "$1" in
-    demo) echo "${DEMO_PORT:-8080}" ;;
-    account) echo "${ACCOUNT_PORT:-8081}" ;;
+    demo) echo "$DEMO_PORT" ;;
+    account) echo "$ACCOUNT_PORT" ;;
     *) die "unknown app $1" ;;
   esac
 }
 vite_port() {
   case "$1" in
-    demo) echo "${DEMO_VITE_PORT:-5173}" ;;
-    account) echo "${ACCOUNT_VITE_PORT:-5174}" ;;
+    demo) echo "$DEMO_VITE_PORT" ;;
+    account) echo "$ACCOUNT_VITE_PORT" ;;
     *) die "unknown app $1" ;;
   esac
 }

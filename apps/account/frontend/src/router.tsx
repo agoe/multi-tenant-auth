@@ -10,7 +10,6 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import {
-  accessibleOrganizations,
   ApiError,
   apiPost,
   auth,
@@ -19,6 +18,7 @@ import {
   organizationAdmin,
   platformRoleOf,
   roles,
+  start,
   type Organization,
   type Permission,
   type RoleCatalog,
@@ -115,10 +115,10 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   loader: async () => {
-    const session = await auth.getSession().catch(() => null);
-    if (!session) return { session: null, organizations: [] as Organization[], pending: [] as UserInvitation[] };
-    const [organizations, pending] = await Promise.all([accessibleOrganizations(session), invitations.mine().catch(() => [])]);
-    return { session, organizations, pending };
+    // One call: session, organizations and open invitations.
+    const started = await start(undefined, { invitations: true }).catch(() => null);
+    if (!started) return { session: null, organizations: [] as Organization[], pending: [] as UserInvitation[] };
+    return { session: started.session, organizations: started.organizations, pending: started.invitations };
   },
   component: Home,
 });
@@ -293,7 +293,9 @@ const inviteRoute = createRoute({
   loader: async ({ params }) => {
     const [details, session] = await Promise.all([
       invitations.details(params.invitationId).catch(() => null),
-      auth.getSession().catch(() => null),
+      start()
+        .then((s) => s?.session ?? null)
+        .catch(() => null),
     ]);
     return { details, session };
   },
@@ -425,9 +427,9 @@ const membersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/o/$slug/members",
   loader: async ({ params }) => {
-    const session = await auth.getSession().catch(() => null);
-    if (!session) throw redirect({ to: "/" });
-    const organization = (await accessibleOrganizations(session)).find((o) => o.slug === params.slug) ?? null;
+    const started = await start(params.slug).catch(() => null);
+    if (!started) throw redirect({ to: "/" });
+    const { session, organization } = started;
     const admin = organizationAdmin(session);
     const [list, catalog] = organization
       ? await Promise.all([
@@ -601,9 +603,9 @@ const rolesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/o/$slug/roles",
   loader: async ({ params }) => {
-    const session = await auth.getSession().catch(() => null);
-    if (!session) throw redirect({ to: "/" });
-    const organization = (await accessibleOrganizations(session)).find((o) => o.slug === params.slug) ?? null;
+    const started = await start(params.slug).catch(() => null);
+    if (!started) throw redirect({ to: "/" });
+    const { session, organization } = started;
     const catalog = organization
       ? await roles(session)
           .catalog(organization.id)

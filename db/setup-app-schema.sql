@@ -45,3 +45,12 @@ SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT USAGE, SE
               :'migrator', :'schema', :'runtime') \gexec
 SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO %I', :'schema', :'runtime') \gexec
 SELECT format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA %I TO %I', :'schema', :'runtime') \gexec
+
+-- Trigram indexes for substring search (e.g. the customer name search). pg_trgm is a trusted
+-- extension, but creating it needs CREATE on the database, which the app roles do not have.
+-- One copy per database, in its own schema `extensions` (public is closed to the app roles);
+-- indexes name its operator class as extensions.gin_trgm_ops.
+CREATE SCHEMA IF NOT EXISTS extensions;
+REVOKE ALL ON SCHEMA extensions FROM PUBLIC;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
+SELECT format('GRANT USAGE ON SCHEMA extensions TO %I, %I', :'migrator', :'runtime') \gexec

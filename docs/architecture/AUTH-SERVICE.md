@@ -12,6 +12,7 @@ Since P2 the service also has our own Better Auth plugin (`src/platform.ts`): in
 ## Schema and migrations
 - The pg Pool sets `search_path=auth`. The CLI does not create the schema, so P0 creates the `auth` schema and roles first.
 - Run `npx auth migrate` (pinned CLI) with the **auth migration role** as a separate step, after reviewing `generate` output. The runtime uses the **auth runtime role** (DML only). The service never migrates on startup.
+- `scripts/db-migrate.sh auth` then applies `db/auth-notify.sql` (`src/db-extras.ts`, same role): the change-notification triggers of the authorization cache. The CLI does not manage triggers; the file is safe to re-run.
 
 ## Illustrative configuration (verify against the pinned release)
 ```ts
@@ -72,7 +73,7 @@ Cookie: <session cookie forwarded unchanged>
 401 { "reason": "no_session" }
 400 malformed request or unknown resource/action
 ```
-Implementation uses only official server APIs: `auth.api.getSession({ headers })`, then `auth.api.hasPermission({ headers, body: { organizationId, permissions } })`. Verified in Better Auth source (main, December 2026): `has-permission` accepts `organizationId` and checks membership itself, raising an UNAUTHORIZED error for non-members. The endpoint must translate that into `not_member`, never into 401, so Spring does not confuse "not a member" with "not logged in". It must not call `setActiveOrganization` or change the session. Unknown resources or actions are rejected, not treated as false.
+Implementation (P4 part 2a): the authorization context below. Better Auth validates the session cookie (`auth.api.getSession` with `disableRefresh`, on a cache miss only); membership and roles come from our own queries; permissions are evaluated in process with Better Auth's access-control objects and its rules (1.7.30: `plugins/organization/has-permission.mjs`, `permission.mjs`, `roles.mjs`): a custom role adds to a built-in role of the same name, and a member's comma-separated role list is allowed when one role covers the whole request. `test/context.test.ts` compares every role, resource and action with Better Auth's `has-permission` (200 checks). Non-members get `not_member`, never 401. The endpoint never changes the session or the active organization. Unknown resources or actions are rejected, not treated as false.
 
 ## Internal effective-permissions endpoint
 Navigation and record actions need to know what to show (see [FRONTEND](FRONTEND.md)); Spring exposes the result to the SPA as `GET /api/organizations/{orgId}/permissions`.
@@ -85,7 +86,34 @@ Cookie: <session cookie>
 
 200 { "userId": "...", "organizationId": "...", "permissions": { "customer": ["read", "update"], "project": ["read"] } }
 ```
-Better Auth's `has-permission` answers "all of these?", not "which of these?", so the endpoint checks each pair of the static vocabulary separately (a few dozen in-process checks; measure). The result is a UI hint only and is never used to authorize a write.
+Every pair of the static vocabulary is evaluated in process (no database access once cached). The result is a UI hint only and is never used to authorize a write.
+
+## Internal context endpoint and GET /api/me
+One call gives a SPA everything it needs at start and on navigation. Spring exposes it as `GET /api/me[?org=<slug>]` (`PlatformApiController`); signed out is `200 {"user": null}`, like Better Auth's get-session.
+
+```
+POST /internal/context
+{ } | { "organizationId": "..." } | { "organizationSlug": "..." }
+
+200 { "user": { "id", "email", "name", "platformRole" },
+      "session": { "expiresAt", "refreshDue" },
+      "organizations": [ { "id", "slug", "name", "role"? } ],          // all of them for superusers
+      "organization"?: { "id", "slug", "name", "role" | "platformRole", "permissions" }
+                     | { "id" | "slug", "reason": "not_member" } }
+401 { "reason": "no_session" }
+```
+`refreshDue` is true when Better Auth would extend the session on the browser's next `get-session`; the SPA then calls it once (internal calls never refresh the session).
+
+## Authorization cache
+`src/cache.ts`, `src/context.ts`; design and measurements in the Claude Doc "Fewer auth calls and SQL per page" and PROJECT-STATUS (P4 part 2a). Owner decision 2026-12-18: changes clear the cache through database notifications, so revocation stays immediate.
+
+- **What is cached:** sessions (key: the signed cookie value; Better Auth validates it on a miss), each user's memberships, organizations, each organization's custom roles, and each email's open invitations (for `GET /api/me?invitations=true`, the account home page; index `invitation_email_idx`). Stored in `lru-cache` (no dependencies): least-recently-used order, at most 10,000 entries and 100,000 rows per kind (a list counts by its length), and a 5-minute backstop lifetime; session expiry is checked on every hit. Reverse indexes (session ID and user ID to cookies, organization to users) let a change evict without scanning.
+- **Invalidation:** triggers on `session`, `user`, `member`, `organization` and `organizationRole` (`db/auth-notify.sql`) send `NOTIFY auth_cache` with the changed IDs on every insert, update, delete and truncate. The service listens on a dedicated connection and evicts only the affected entries: a custom-role edit clears that organization's roles, a membership change that user's memberships, a sign-out that session. Payloads carry IDs only, never session tokens, because any database role can `LISTEN`.
+- **Barrier:** a notification reaches the listener a moment after its commit. Every request therefore first runs `SELECT 1` on the listening connection; Postgres delivers pending notifications before that answer, so a change committed before the request is always applied. Concurrent requests share one round trip. It reads no table. If it does not answer within 2 seconds, the cache is disabled, the connection is dropped and the listener reconnects; the request goes on without the cache.
+- **A load that races a change** is not stored, so a stale value cannot be put back after its eviction. Each kind keeps an epoch and each key a version; a load is stored only if neither moved while it ran. Session loads are dropped on any session change, because the cookie of a session being loaded is not indexed yet. A change to one key does not hold back loads of others.
+- **Listener lost:** the cache is emptied and disabled, `/health/ready` answers 503, requests are answered from the database, and the listener reconnects every second. After reconnecting the cache starts empty.
+- **Several instances:** each instance listens and evicts on its own. The listening connection must reach Postgres directly; a transaction-pooling proxy does not pass `LISTEN` through.
+- **Tests** (`test/context.test.ts`): parity with Better Auth; a warm request takes no pool connection; the very next request after each change type (sign-out, session expired or deleted, membership removed or re-roled, custom role edited or deleted, organization deleted, platform role changed); listener loss and reconnect.
 
 ## Permission model
 Static permission vocabulary in code; dynamic role definitions per organization in Better Auth. Example roles: customer-editor, project-reader. Do not infer permissions from role names. Never reimplement Better Auth's role algorithm in Kotlin.

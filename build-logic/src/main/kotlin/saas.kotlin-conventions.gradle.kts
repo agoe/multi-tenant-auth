@@ -19,7 +19,7 @@ java {
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_21
-        freeCompilerArgs.addAll("-Xjsr305=strict", "-Xannotation-default-target=param-property")
+        freeCompilerArgs.addAll("-Xjsr305=strict")
     }
 }
 
@@ -56,6 +56,23 @@ tasks.withType<Test>().configureEach {
     listOf("DB_HOST", "DB_PORT", "DB_NAME", "SECRETS_DIR", "AUTH_SERVICE_URL", "TEST_PUBLIC_ORIGIN").forEach { name ->
         System.getenv(name)?.let { environment(name, it) }
     }
+    // A locale with a decimal comma, everywhere: code that formats numbers with the default
+    // locale then fails here too, not only on a German machine.
+    systemProperty("user.language", "de")
+    systemProperty("user.country", "DE")
+    // JDK 26 and newer (JEP 500): a reflective write to a final field fails the test instead of
+    // printing a warning, e.g. Spring injecting a constructor property whose annotation also
+    // landed on the field. Older JDKs do not know the option, so it is passed only from 26 on.
+    val launcher = javaLauncher
+    jvmArgumentProviders.add(
+        CommandLineArgumentProvider {
+            if (launcher.get().metadata.languageVersion.asInt() >= 26) {
+                listOf("--illegal-final-field-mutation=deny")
+            } else {
+                emptyList()
+            }
+        },
+    )
     testLogging {
         events("passed", "skipped", "failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

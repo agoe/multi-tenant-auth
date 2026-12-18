@@ -3,6 +3,7 @@
 .dev/
 .env
 .env.*
+dev.env
 !.env.example
 playwright-env.sh
 

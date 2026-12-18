@@ -5,7 +5,9 @@ import type { Pool } from "pg";
 import { createAuth, createPool, type Auth } from "./auth.ts";
 import type { Env } from "./env.ts";
 import { withRequestStats } from "./devlog.ts";
-import { authorize, permissions, type Reply } from "./internal.ts";
+import { authorize, context, permissions, type InternalHandler, type Reply } from "./internal.ts";
+import { AuthCache, listenForChanges } from "./cache.ts";
+import { AuthorizationContext } from "./context.ts";
 import type { Mailer } from "./mailer.ts";
 
 function json(res: ServerResponse, status: number, body: unknown): void {
@@ -27,8 +29,12 @@ export function hasServiceToken(req: IncomingMessage, token: string): boolean {
   return presented.length === expected.length && timingSafeEqual(presented, expected);
 }
 
-/** Ready when the database answers and the Better Auth tables exist (CLI migration was run). */
-async function isReady(pool: Pool): Promise<boolean> {
+/**
+ * Ready when the database answers, the Better Auth tables exist (CLI migration was run) and the
+ * cache's change listener is connected.
+ */
+async function isReady(pool: Pool, cache: AuthCache): Promise<boolean> {
+  if (!cache.enabled) return false;
   try {
     await pool.query('SELECT 1 FROM "user" LIMIT 0');
     await pool.query("SELECT 1 FROM organization LIMIT 0");
@@ -59,15 +65,17 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-const internalRoutes: Record<string, typeof authorize> = {
+const internalRoutes: Record<string, InternalHandler> = {
   "/internal/authorize": authorize,
   "/internal/permissions": permissions,
+  "/internal/context": context,
 };
 
 export interface AuthApp {
   server: Server;
   pool: Pool;
   auth: Auth;
+  cache: AuthCache;
   close(): Promise<void>;
 }
 
@@ -75,6 +83,9 @@ export function createApp(env: Env, mailer?: Mailer): AuthApp {
   const pool = createPool(env);
   const auth = createAuth(env, pool, mailer);
   const authHandler = toNodeHandler(auth);
+  const cache = new AuthCache();
+  const listener = listenForChanges(env, cache);
+  const authorization = new AuthorizationContext(auth, pool, cache);
 
   const server = createServer((req, res) => {
     const path = (req.url ?? "/").split("?", 1)[0] ?? "/";
@@ -90,7 +101,7 @@ export function createApp(env: Env, mailer?: Mailer): AuthApp {
       if (path === "/health/live" && req.method === "GET") {
         json(res, 200, { status: "UP" });
       } else if (path === "/health/ready" && req.method === "GET") {
-        const ready = await isReady(pool);
+        const ready = await isReady(pool, cache);
         json(res, ready ? 200 : 503, { status: ready ? "UP" : "DOWN" });
       } else if (path.startsWith("/api/auth/")) {
         // Spring sends a declared length (AuthGatewayController); anything else is refused
@@ -109,7 +120,7 @@ export function createApp(env: Env, mailer?: Mailer): AuthApp {
           } else {
             const body = await readJson(req);
             const reply: Reply =
-              body === undefined ? { status: 400, body: { reason: "bad_request" } } : await handler(auth, req, body);
+              body === undefined ? { status: 400, body: { reason: "bad_request" } } : await handler(authorization, req, body);
             json(res, reply.status, reply.body);
           }
         }
@@ -130,8 +141,10 @@ export function createApp(env: Env, mailer?: Mailer): AuthApp {
     server,
     pool,
     auth,
+    cache,
     async close() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      await listener.stop();
       await pool.end();
     },
   };

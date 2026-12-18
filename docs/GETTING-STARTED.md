@@ -58,8 +58,9 @@ use `PSQL_ADMIN="psql -d postgres"`.
 
 ## 3. Settings: defaults and overrides
 
-All scripts read their settings from `scripts/lib.sh`. There is no `.env` file. Each value has a
-default that an environment variable of the same name overrides:
+All scripts read their settings from `scripts/lib.sh`. Each value has a default. To change it for
+good, copy `dev.env.example` to `dev.env` (not committed) and edit it. That is the one place for
+all ports. An environment variable of the same name wins over `dev.env`:
 
 | Variable | Default |
 |---|---|
@@ -74,8 +75,9 @@ default that an environment variable of the same name overrides:
 | `DEV_FRONTEND` | `vite` (hot reload). `built`: Spring serves the production frontend build, with the strict CSP and security headers as in production |
 | `APPS`, `SCHEMA_APPS` | `account demo`, `demo` |
 
-Override for one command (`DB_NAME=mydb scripts/db-setup.sh`) or `export` it in your shell.
-Use the same values for every script.
+Override for one command (`DB_NAME=mydb scripts/db-setup.sh`), `export` it in your shell, or put
+it in `dev.env`. Use the same values for every script. The IntelliJ run configurations in `.run/`
+use the default ports; if you change ports in `dev.env`, change them there too.
 
 Secrets are not environment variables. `scripts/dev-secrets.sh` writes one file per secret to
 `.secrets/` (git-ignored, mode 600) and never overwrites an existing file. The services read them
@@ -105,6 +107,24 @@ scripts/dev-start.sh
 
 It creates the TLS certificate if needed and starts Mailpit, the auth service, both Spring apps,
 both Vite dev servers and nginx. Ctrl-C stops everything. Logs are in `.dev/logs/`.
+
+Before each service starts, the script checks that its port is free and stops with the port
+number if it is not. If a process exits later, the script names it, shows the end of its log and
+stops the rest.
+
+**Leftover processes** (from a run that did not stop cleanly):
+
+```sh
+scripts/dev-start.sh --restart          # stop the leftovers, then start
+scripts/dev-stop.sh                     # stop everything of this project's stack
+scripts/dev-stop.sh nginx auth          # only these: mailpit, auth, nginx, demo, account,
+                                        # demo-spring, demo-vite, account-spring, account-vite
+```
+
+`dev-stop.sh` finds each service by the process listening on its port, and stops it only if its
+command line shows it is this project's (for example `apps/demo/backend/build/libs/app.jar`). Any
+other program on the port is reported and left alone: stop it yourself, or move the port in
+`dev.env`.
 
 | What | URL |
 |---|---|

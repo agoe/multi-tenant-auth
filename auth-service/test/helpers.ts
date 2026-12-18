@@ -20,6 +20,8 @@ export async function startApp(env: Env): Promise<{ app: AuthApp; url: string }>
   const app = createApp(env);
   await new Promise<void>((resolve) => app.server.listen(0, "127.0.0.1", resolve));
   const { port } = app.server.address() as AddressInfo;
+  // Ready once the cache's change listener is connected (as /health/ready reports it).
+  for (let i = 0; i < 100 && !app.cache.enabled; i++) await new Promise((r) => setTimeout(r, 50));
   return { app, url: `http://127.0.0.1:${port}` };
 }
 

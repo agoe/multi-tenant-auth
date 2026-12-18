@@ -10,15 +10,14 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import {
-  accessibleOrganizations,
   accountOrigin,
   ApiError,
   apiGet,
   auth,
   can,
   customers,
-  organizationPermissions,
   platformRoleOf,
+  start,
   type Customer,
   type Organization,
   type Permission,
@@ -53,9 +52,9 @@ const indexRoute = createRoute({
     return target ? { redirect: target } : {};
   },
   loader: async () => {
-    const session = await auth.getSession().catch(() => null);
-    if (!session) return { session: null, organizations: [] as Organization[] };
-    return { session, organizations: await accessibleOrganizations(session) };
+    const started = await start().catch(() => null);
+    if (!started) return { session: null, organizations: [] as Organization[] };
+    return { session: started.session, organizations: started.organizations };
   },
   component: Home,
 });
@@ -126,13 +125,12 @@ const orgRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/o/$slug",
   loader: async ({ params, location }) => {
-    const session = await auth.getSession().catch(() => null);
-    if (!session) throw redirect({ to: "/", search: { redirect: location.href } });
-    const organizations = await accessibleOrganizations(session);
-    const organization = organizations.find((o) => o.slug === params.slug) ?? null;
+    // One call: session, organizations, and role and permissions here (a UI hint; Spring still
+    // authorizes every request).
+    const started = await start(params.slug);
+    if (!started) throw redirect({ to: "/", search: { redirect: location.href } });
+    const { session, organizations, organization, permissions } = started;
     if (organization) lastOrganization.set(organization.slug);
-    // A UI hint for what to offer; Spring still authorizes every request.
-    const permissions: Permission = organization ? await organizationPermissions(organization.id).catch(() => ({})) : {};
     return { session, organizations, organization, permissions };
   },
   component: OrganizationLayout,

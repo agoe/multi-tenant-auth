@@ -44,12 +44,27 @@ import java.time.Instant
 )
 @Check(name = "customer_id_format", constraints = "id ~ '^[0-9a-f]{24}$'")
 class Customer(
-    @Id @Column(length = 24) val id: String,
-    @Column(name = "organization_id", nullable = false, updatable = false) val organizationId: String,
+    id: String,
+    organizationId: String,
     @Column(nullable = false, length = NAME_MAX) var name: String,
     @Column(length = EMAIL_MAX) var email: String?,
-    @Column(name = "created_at", nullable = false, updatable = false) val createdAt: Instant = Instant.now(),
+    createdAt: Instant = Instant.now(),
 ) {
+    // Fixed after creation, but `var` with a protected setter: Hibernate writes these fields when
+    // it loads a row, and from JDK 26 on (JEP 500) a reflective write to a final field is refused.
+    @Id
+    @Column(length = 24)
+    var id: String = id
+        protected set
+
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    var organizationId: String = organizationId
+        protected set
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    var createdAt: Instant = createdAt
+        protected set
+
     @Version var version: Long = 0
 
     companion object {

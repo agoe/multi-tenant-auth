@@ -149,11 +149,6 @@ export const invitations = {
     apiPost<unknown>("/api/auth/invitation/sign-up", { invitationId, name, password }),
   accept: (invitationId: string) => apiPost<unknown>("/api/auth/organization/accept-invitation", { invitationId }),
   reject: (invitationId: string) => apiPost<unknown>("/api/auth/organization/reject-invitation", { invitationId }),
-  /** The signed-in user's open invitations (pending and not expired). */
-  async mine(): Promise<UserInvitation[]> {
-    const all = await apiGet<(UserInvitation & { status: string })[]>("/api/auth/organization/list-user-invitations");
-    return all.filter((i) => i.status === "pending" && new Date(i.expiresAt) > new Date());
-  },
 };
 
 export interface UserInvitation {
@@ -295,3 +290,50 @@ export const customers = (organizationId: string) => {
     remove: (id: string, version: string) => apiDelete(`${base}/${encodeURIComponent(id)}?version=${encodeURIComponent(version)}`),
   };
 };
+
+/** GET /api/me: one call at start (and per navigation) instead of get-session, the organization list and the permissions hint. */
+export interface Me {
+  /** null when signed out. */
+  user: { id: string; email: string; name: string; platformRole: PlatformRole } | null;
+  session: { expiresAt: string; refreshDue: boolean };
+  organizations: (Organization & { role?: string })[];
+  organization?:
+    | (Organization & { role?: string; platformRole?: PlatformRole; permissions: Permission })
+    | { id?: string; slug?: string; reason: "not_member" };
+  /** Only when asked for: open invitations to the user's email. */
+  invitations?: UserInvitation[];
+}
+
+export interface Start {
+  session: Session;
+  organizations: Organization[];
+  /** The organization of `slug`, when the user may open it. */
+  organization: Organization | null;
+  /** UI hint for that organization; every request is still authorized on the server. */
+  permissions: Permission;
+  /** Open invitations to the user's email, when asked for (else empty). */
+  invitations: UserInvitation[];
+}
+
+/** Signed out: null. */
+export async function start(slug?: string, options: { invitations?: boolean } = {}): Promise<Start | null> {
+  const query = new URLSearchParams();
+  if (slug) query.set("org", slug);
+  if (options.invitations) query.set("invitations", "true");
+  const me = await apiGet<Me>(query.size ? `/api/me?${query}` : "/api/me");
+  if (!me.user) return null;
+  // Better Auth extends a session only on the browser's own get-session; ask for it when due.
+  if (me.session.refreshDue) void auth.getSession().catch(() => undefined);
+  const scoped = me.organization && "permissions" in me.organization ? me.organization : null;
+  return {
+    session: {
+      user: { ...me.user, emailVerified: true },
+      session: { expiresAt: me.session.expiresAt },
+    },
+    organizations: me.organizations.map(({ id, name, slug: s }) => ({ id, name, slug: s })),
+    organization: scoped ? { id: scoped.id, name: scoped.name, slug: scoped.slug } : null,
+    permissions: scoped?.permissions ?? {},
+    invitations: me.invitations ?? [],
+  };
+}
+

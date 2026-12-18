@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class HealthAndSecurityTest(
-    @LocalServerPort private val port: Int,
+    @param:LocalServerPort private val port: Int,
 ) {
     private val client = HttpClient.newHttpClient()
 
