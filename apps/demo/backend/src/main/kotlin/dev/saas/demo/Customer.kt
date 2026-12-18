@@ -43,7 +43,7 @@ import java.time.Instant
     indexes = [Index(name = "customer_org_name_idx", columnList = "org, name")],
 )
 @Check(name = "customer_id_format", constraints = "id ~ '^[0-9a-f]{24}$'")
-@Check(name = "customer_org_format", constraints = "org ~ '^[A-Z]{4}$'")
+@Check(name = "customer_org_format", constraints = "org ~ '^[A-Z][A-Z0-9]{3}$'")
 class Customer(
     id: String,
     org: String,
@@ -58,7 +58,7 @@ class Customer(
     var id: String = id
         protected set
 
-    /** The organization's 4-letter code (TenantPrincipal.org), the tenant key. */
+    /** The organization's 4-character code (TenantPrincipal.org), the tenant key. */
     @Column(name = "org", nullable = false, updatable = false, length = 4)
     var org: String = org
         protected set
@@ -178,7 +178,7 @@ class CustomerService(
 class CustomerController(
     private val service: CustomerService,
 ) {
-    @GetMapping("/api/organizations/{orgId}/customers")
+    @GetMapping("/api/organizations/{org}/customers")
     @RequiresPermission(resource = "customer", action = "read")
     fun list(
         principal: TenantPrincipal,
@@ -190,21 +190,21 @@ class CustomerController(
         return mapOf("items" to result.content.map(::json), "total" to result.totalElements)
     }
 
-    @GetMapping("/api/organizations/{orgId}/customers/{id}")
+    @GetMapping("/api/organizations/{org}/customers/{id}")
     @RequiresPermission(resource = "customer", action = "read")
     fun get(principal: TenantPrincipal, @PathVariable id: String) = json(service.get(principal.org, id))
 
-    @PostMapping("/api/organizations/{orgId}/customers")
+    @PostMapping("/api/organizations/{org}/customers")
     @RequiresPermission(resource = "customer", action = "create")
     @ResponseStatus(HttpStatus.CREATED)
     fun create(principal: TenantPrincipal, @RequestBody input: CustomerInput) = json(service.create(principal.org, input))
 
-    @PutMapping("/api/organizations/{orgId}/customers/{id}")
+    @PutMapping("/api/organizations/{org}/customers/{id}")
     @RequiresPermission(resource = "customer", action = "update")
     fun update(principal: TenantPrincipal, @PathVariable id: String, @RequestBody input: CustomerInput) =
         json(service.update(principal.org, id, input))
 
-    @DeleteMapping("/api/organizations/{orgId}/customers/{id}")
+    @DeleteMapping("/api/organizations/{org}/customers/{id}")
     @RequiresPermission(resource = "customer", action = "delete")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(principal: TenantPrincipal, @PathVariable id: String, @RequestParam(required = false) version: String?) =

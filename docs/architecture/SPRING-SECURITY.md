@@ -33,7 +33,7 @@ The r1 rule "do not trust browser-supplied forwarding headers" left Better Auth 
 Spring Security's SPA CSRF support (`csrf { it.spa() }`, Spring Security 7; the 7.2 Kotlin DSL has no `spa()`) protects all state-changing requests, including forwarded auth routes such as sign-in. `GET /api/csrf` makes Spring issue the `XSRF-TOKEN` cookie (host-only, per app); the SPA echoes the cookie value in `X-XSRF-TOKEN` (`packages/api-client`). No blanket exemptions. Better Auth's own origin check stays enabled as a second layer.
 
 ## Request lifecycle (business endpoints)
-1. Route `/api/organizations/{orgId}/...` declares the required permission, for example `customer:update`.
+1. Route `/api/organizations/{org}/...` declares the required permission, for example `customer:update`.
 2. `TenantAuthorizationInterceptor` (handlers declare `@RequiresPermission(resource, action)`; a handler without it is refused) calls `POST /internal/authorize` with the forwarded cookie, the service token, `orgId` and the permission. Spring MVC, blocking `RestClient`, no caching of positive or negative results.
 3. Map the result: no session → 401; `not_member` or `missing_permission` → 403; timeout, connection failure or 5xx → 503; malformed response → 503 and alert. Fail closed in every unhandled case.
 4. On success, build a request-scoped `TenantPrincipal(userId, organizationId, permissions)` where `organizationId` comes from the route that was authorized, never from the body or the session's active organization.

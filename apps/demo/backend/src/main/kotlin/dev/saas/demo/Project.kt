@@ -47,7 +47,7 @@ import java.time.Instant
     ],
 )
 @Check(name = "project_id_format", constraints = "id ~ '^[0-9a-f]{24}$'")
-@Check(name = "project_org_format", constraints = "org ~ '^[A-Z]{4}$'")
+@Check(name = "project_org_format", constraints = "org ~ '^[A-Z][A-Z0-9]{3}$'")
 class Project(
     id: String,
     org: String,
@@ -64,7 +64,7 @@ class Project(
     var id: String = id
         protected set
 
-    /** The organization's 4-letter code (TenantPrincipal.org), the tenant key. */
+    /** The organization's 4-character code (TenantPrincipal.org), the tenant key. */
     @Column(name = "org", nullable = false, updatable = false, length = 4)
     var org: String = org
         protected set
@@ -210,7 +210,7 @@ class ProjectService(
 class ProjectController(
     private val service: ProjectService,
 ) {
-    @GetMapping("/api/organizations/{orgId}/projects")
+    @GetMapping("/api/organizations/{org}/projects")
     @RequiresPermission(resource = "project", action = "read")
     fun list(
         principal: TenantPrincipal,
@@ -223,21 +223,21 @@ class ProjectController(
         return mapOf("items" to result.content.map(::json), "total" to result.totalElements)
     }
 
-    @GetMapping("/api/organizations/{orgId}/projects/{id}")
+    @GetMapping("/api/organizations/{org}/projects/{id}")
     @RequiresPermission(resource = "project", action = "read")
     fun get(principal: TenantPrincipal, @PathVariable id: String) = json(service.get(principal.org, id))
 
-    @PostMapping("/api/organizations/{orgId}/projects")
+    @PostMapping("/api/organizations/{org}/projects")
     @RequiresPermission(resource = "project", action = "create")
     @ResponseStatus(HttpStatus.CREATED)
     fun create(principal: TenantPrincipal, @RequestBody input: ProjectInput) = json(service.create(principal.org, input))
 
-    @PutMapping("/api/organizations/{orgId}/projects/{id}")
+    @PutMapping("/api/organizations/{org}/projects/{id}")
     @RequiresPermission(resource = "project", action = "update")
     fun update(principal: TenantPrincipal, @PathVariable id: String, @RequestBody input: ProjectInput) =
         json(service.update(principal.org, id, input))
 
-    @DeleteMapping("/api/organizations/{orgId}/projects/{id}")
+    @DeleteMapping("/api/organizations/{org}/projects/{id}")
     @RequiresPermission(resource = "project", action = "delete")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(principal: TenantPrincipal, @PathVariable id: String, @RequestParam(required = false) version: String?) =

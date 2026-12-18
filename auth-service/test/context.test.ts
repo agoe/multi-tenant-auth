@@ -127,7 +127,7 @@ test("context: user, organizations, role and permissions in one call", async () 
   );
   const org = body.organization as { role: string; code: string; permissions: Record<string, string[]> };
   assert.equal(org.role, "customer-editor");
-  assert.match(org.code, /^[A-Z]{4}$/);
+  assert.match(org.code, /^[A-Z][A-Z0-9]{3}$/);
   assert.equal((body.organizations as { code: string }[])[0]!.code, org.code);
   assert.deepEqual(org.permissions.customer, ["read", "update"]);
   assert.equal(typeof (body.session as { refreshDue: boolean }).refreshDue, "boolean");

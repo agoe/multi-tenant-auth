@@ -133,7 +133,7 @@ export function ProjectForm({
   onReload: () => void;
   onOpenCustomer?: (customer: Customer) => void;
 }) {
-  const api = projects(organization.id);
+  const api = projects(organization.code);
   const editable = project ? can(permissions, "project", "update") : can(permissions, "project", "create");
   const deletable = project !== undefined && can(permissions, "project", "delete");
   const [name, setName] = useState(project?.name ?? "");

@@ -1,31 +1,36 @@
--- Organization codes (owner decision 2026-12-18): every organization has a unique, immutable
--- 4-letter code such as ACME, for display, exports and record numbers. It is not a key of the
--- business tables, which keep the organization's ID (org_id).
+-- Organization codes (owner decisions 2026-12-18): every organization has a unique, immutable
+-- 4-character code such as ACME or K2X9: a letter first, then letters or digits. It is the tenant
+-- key of the business tables (column org) and names the organization in API paths.
+-- Slugs follow the same first-character rule: a lowercase letter.
 --
 -- Better Auth's CLI creates the nullable column "code" (additionalFields in auth.ts). This file,
 -- applied after it by scripts/db-migrate.sh auth, fills it in for existing organizations and
--- makes the database hold the rules: present, A-Z only, unique, never changed. An insert without
+-- makes the database hold the rules: present, the format above, unique, never changed. An insert without
 -- a code gets one suggested from the name. Safe to re-run.
 
 CREATE OR REPLACE FUNCTION auth.suggest_organization_code(org_name text) RETURNS text
 LANGUAGE plpgsql AS $$
 DECLARE
-  letters text := upper(regexp_replace(translate(coalesce(org_name, ''),
+  alphabet constant text := 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  -- Letters and digits of the name, starting at its first letter.
+  chars text := regexp_replace(upper(regexp_replace(translate(coalesce(org_name, ''),
     'ÄÖÜäöüßÀÁÂÃÅàáâãåÈÉÊËèéêëÌÍÎÏìíîïÒÓÔÕòóôõÙÚÛùúûÇçÑñ',
-    'AOUaousAAAAAaaaaaEEEEeeeeIIIIiiiiOOOOooooUUUuuuCcNn'), '[^A-Za-z]', '', 'g'));
-  base text := rpad(left(letters, 4), 4, 'X');
+    'AOUaousAAAAAaaaaaEEEEeeeeIIIIiiiiOOOOooooUUUuuuCcNn'), '[^A-Za-z0-9]', '', 'g')), '^[0-9]+', '');
+  base text := rpad(left(chars, 4), 4, 'X');
   candidate text;
   c int;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM auth.organization WHERE code = base) THEN RETURN base; END IF;
-  -- Keep the first three letters, vary the last.
-  FOR c IN 65..90 LOOP
-    candidate := left(base, 3) || chr(c);
+  -- Keep the first three characters, vary the last.
+  FOR c IN 1..36 LOOP
+    candidate := left(base, 3) || substr(alphabet, c, 1);
     IF NOT EXISTS (SELECT 1 FROM auth.organization WHERE code = candidate) THEN RETURN candidate; END IF;
   END LOOP;
   LOOP
-    candidate := chr(65 + floor(random() * 26)::int) || chr(65 + floor(random() * 26)::int)
-              || chr(65 + floor(random() * 26)::int) || chr(65 + floor(random() * 26)::int);
+    candidate := substr(alphabet, 1 + floor(random() * 26)::int, 1)
+              || substr(alphabet, 1 + floor(random() * 36)::int, 1)
+              || substr(alphabet, 1 + floor(random() * 36)::int, 1)
+              || substr(alphabet, 1 + floor(random() * 36)::int, 1);
     IF NOT EXISTS (SELECT 1 FROM auth.organization WHERE code = candidate) THEN RETURN candidate; END IF;
   END LOOP;
 END;
@@ -65,10 +70,9 @@ CREATE TRIGGER organization_code BEFORE INSERT OR UPDATE ON auth.organization
 
 ALTER TABLE auth.organization ALTER COLUMN code SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS organization_code_key ON auth.organization (code);
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'organization_code_format') THEN
-    ALTER TABLE auth.organization ADD CONSTRAINT organization_code_format CHECK (code ~ '^[A-Z]{4}$');
-  END IF;
-END;
-$$;
+ALTER TABLE auth.organization DROP CONSTRAINT IF EXISTS organization_code_format;
+ALTER TABLE auth.organization ADD CONSTRAINT organization_code_format CHECK (code ~ '^[A-Z][A-Z0-9]{3}$');
+-- NOT VALID: an existing slug that starts with a digit stays readable, but no new one is accepted.
+ALTER TABLE auth.organization DROP CONSTRAINT IF EXISTS organization_slug_format;
+ALTER TABLE auth.organization ADD CONSTRAINT organization_slug_format
+  CHECK (slug ~ '^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$') NOT VALID;

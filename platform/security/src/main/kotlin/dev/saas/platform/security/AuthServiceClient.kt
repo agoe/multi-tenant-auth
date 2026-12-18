@@ -13,7 +13,7 @@ import java.time.Duration
 
 /** Outcome of `POST /internal/authorize`; every failure mode is explicit so callers fail closed. */
 sealed interface AuthorizationResult {
-    /** `organizationCode`: the organization's immutable 4-letter code, the business tables' tenant key. */
+    /** `organizationCode`: the organization's immutable 4-character code, the business tables' tenant key. */
     data class Allowed(val userId: String, val organizationId: String, val organizationCode: String) : AuthorizationResult
 
     data object NoSession : AuthorizationResult
@@ -44,8 +44,9 @@ class AuthServiceClient(
             .followRedirects(HttpClient.Redirect.NEVER)
             .build()
 
-    fun authorize(cookie: String?, organizationId: String, permission: Permission): AuthorizationResult {
-        val body = mapOf("organizationId" to organizationId, "permissions" to mapOf(permission.resource to listOf(permission.action)))
+    /** Authorizes [permission] in the organization with this code (from the route). */
+    fun authorize(cookie: String?, organizationCode: String, permission: Permission): AuthorizationResult {
+        val body = mapOf("organizationCode" to organizationCode, "permissions" to mapOf(permission.resource to listOf(permission.action)))
         val (status, json) = post("/internal/authorize", cookie, body) ?: return AuthorizationResult.Unavailable
         return when {
             status == 401 && json?.path("reason")?.asString() == "no_session" -> AuthorizationResult.NoSession
@@ -55,7 +56,7 @@ class AuthServiceClient(
                 val orgId = json.path("organizationId").asString("")
                 val code = json.path("organizationCode").asString("")
                 // The answer must be about the organization that was asked for, with a well-formed code.
-                if (userId.isEmpty() || orgId != organizationId || !ORGANIZATION_CODE.matches(code)) {
+                if (userId.isEmpty() || orgId.isEmpty() || code != organizationCode) {
                     AuthorizationResult.Unavailable
                 } else {
                     AuthorizationResult.Allowed(userId, orgId, code)
@@ -68,8 +69,8 @@ class AuthServiceClient(
     }
 
     /** Effective permissions as a UI hint; null on any failure. Status 401/403 are passed back. */
-    fun permissions(cookie: String?, organizationId: String): Pair<Int, JsonNode?>? =
-        post("/internal/permissions", cookie, mapOf("organizationId" to organizationId))
+    fun permissions(cookie: String?, organizationCode: String): Pair<Int, JsonNode?>? =
+        post("/internal/permissions", cookie, mapOf("organizationCode" to organizationCode))
 
     /**
      * The authorization context for GET /api/me: user, organizations, and role and permissions in
@@ -108,4 +109,3 @@ class AuthServiceClient(
     }
 }
 
-private val ORGANIZATION_CODE = Regex("^[A-Z]{4}$")

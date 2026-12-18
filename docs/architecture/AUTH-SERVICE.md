@@ -76,7 +76,7 @@ Cookie: <session cookie forwarded unchanged>
 Implementation (P4 part 2a): the authorization context below. Better Auth validates the session cookie (`auth.api.getSession` with `disableRefresh`, on a cache miss only); membership and roles come from our own queries; permissions are evaluated in process with Better Auth's access-control objects and its rules (1.7.30: `plugins/organization/has-permission.mjs`, `permission.mjs`, `roles.mjs`): a custom role adds to a built-in role of the same name, and a member's comma-separated role list is allowed when one role covers the whole request. `test/context.test.ts` compares every role, resource and action with Better Auth's `has-permission` (200 checks). Non-members get `not_member`, never 401. The endpoint never changes the session or the active organization. Unknown resources or actions are rejected, not treated as false.
 
 ## Internal effective-permissions endpoint
-Navigation and record actions need to know what to show (see [FRONTEND](FRONTEND.md)); Spring exposes the result to the SPA as `GET /api/organizations/{orgId}/permissions`.
+Navigation and record actions need to know what to show (see [FRONTEND](FRONTEND.md)); Spring exposes the result to the SPA as `GET /api/organizations/{org}/permissions`.
 
 ```
 POST /internal/permissions

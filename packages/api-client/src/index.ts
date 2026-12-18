@@ -96,7 +96,7 @@ export interface Organization {
   id: string;
   name: string;
   slug: string;
-  /** Unique, immutable 4-letter code, e.g. ACME. */
+  /** Unique, immutable 4-character code, e.g. ACME. */
   code: string;
 }
 
@@ -250,7 +250,7 @@ const platformAdmin: OrganizationAdmin = {
 export const organizationAdmin = (session: Session): OrganizationAdmin => (isSuperuser(session) ? platformAdmin : memberAdmin(session));
 
 /** Superadmins only: creates an organization and invites its first owner. */
-/** `code`: 4 letters, or empty for a suggestion from the name. */
+/** `code`: a letter then 3 letters or digits, or empty for a suggestion from the name. */
 export const createOrganization = (name: string, slug: string, code: string, ownerEmail: string) =>
   apiPost<{ organization: Organization; invitationId: string }>("/api/auth/platform/organization/create", {
     name,
@@ -266,8 +266,9 @@ export function accountOrigin(): string {
 }
 
 /** Effective permissions in an organization: a UI hint, every request is authorized on its own. */
-export const organizationPermissions = (organizationId: string) =>
-  apiGet<Permission>(`/api/organizations/${encodeURIComponent(organizationId)}/permissions`);
+/** `org`: the organization's code, as in every business API path. */
+export const organizationPermissions = (org: string) =>
+  apiGet<Permission>(`/api/organizations/${encodeURIComponent(org)}/permissions`);
 
 export const can = (permissions: Permission | undefined, resource: string, action: string) =>
   permissions?.[resource]?.includes(action) ?? false;
@@ -287,8 +288,9 @@ export interface CustomerInput {
   version?: string;
 }
 
-export const customers = (orgId: string) => {
-  const base = `/api/organizations/${encodeURIComponent(orgId)}/customers`;
+/** `org`: the organization's code (e.g. ACME), as in every business API path. */
+export const customers = (org: string) => {
+  const base = `/api/organizations/${encodeURIComponent(org)}/customers`;
   return {
     list: (q = "", page = 0, size = 50) =>
       apiGet<{ items: Customer[]; total: number }>(`${base}?${new URLSearchParams({ q, page: String(page), size: String(size) })}`),
@@ -321,8 +323,9 @@ export interface ProjectInput {
   version?: string;
 }
 
-export const projects = (orgId: string) => {
-  const base = `/api/organizations/${encodeURIComponent(orgId)}/projects`;
+/** `org`: the organization's code, as in every business API path. */
+export const projects = (org: string) => {
+  const base = `/api/organizations/${encodeURIComponent(org)}/projects`;
   return {
     list: (filter: { customerId?: string; q?: string } = {}, page = 0, size = 50) => {
       const query = new URLSearchParams({ q: filter.q ?? "", page: String(page), size: String(size) });

@@ -135,7 +135,7 @@ object TestAuth {
         return orgId
     }
 
-    /** The organization's 4-letter code, the tenant key of the business tables. */
+    /** The organization's 4-character code, the tenant key of the business tables. */
     fun organizationCode(organizationId: String): String =
         auth { c ->
             c.prepareStatement("SELECT code FROM auth.organization WHERE id = ?").use {

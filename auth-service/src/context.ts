@@ -100,6 +100,15 @@ export class AuthorizationContext {
     return found || null;
   }
 
+  /** The ID of the organization with this code, or null. */
+  async organizationIdByCode(code: string): Promise<string | null> {
+    const found = await this.cache.through(this.cache.codes, code, async () => {
+      const { rows } = await this.pool.query<{ id: string }>("SELECT id FROM organization WHERE code = $1", [code]);
+      return rows[0]?.id ?? (false as const);
+    });
+    return found || null;
+  }
+
   allOrganizations(): Promise<OrganizationRow[]> {
     return this.cache.through(this.cache.allOrganizations, "all", async () => {
       const { rows } = await this.pool.query<OrganizationRow>("SELECT id, slug, code, name FROM organization ORDER BY name, id");

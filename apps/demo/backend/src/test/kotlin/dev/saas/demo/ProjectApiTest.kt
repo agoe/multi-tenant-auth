@@ -42,14 +42,14 @@ class ProjectApiTest(
         foreignCustomerId = customer("Foreign Inc", otherOwner, otherOrgId)
     }
 
-    private fun base(org: String = orgId) = "/api/organizations/$org/projects"
+    private fun base(org: String = orgId) = "/api/organizations/${TestAuth.organizationCode(org)}/projects"
 
     private fun body(vararg pairs: Pair<String, Any?>) = mapper.writeValueAsString(mapOf(*pairs))
 
     private fun json(text: String): JsonNode = mapper.readTree(text)
 
     private fun customer(name: String, cookie: String, org: String): String {
-        val response = app.post("/api/organizations/$org/customers", body("name" to name), cookie)
+        val response = app.post("/api/organizations/${TestAuth.organizationCode(org)}/customers", body("name" to name), cookie)
         assertEquals(201, response.statusCode(), response.body())
         return json(response.body()).path("id").asString()
     }
@@ -165,12 +165,12 @@ class ProjectApiTest(
     fun `a customer with projects cannot be deleted`() {
         val owned = customer("Has projects", owner, orgId)
         val project = create("Keeps customer", owned).path("id").asString()
-        val refused = app.delete("/api/organizations/$orgId/customers/$owned?version=0", owner)
+        val refused = app.delete("/api/organizations/${TestAuth.organizationCode(orgId)}/customers/$owned?version=0", owner)
         assertEquals(409, refused.statusCode())
         assertEquals("has_projects", json(refused.body()).path("reason").asString())
         assertEquals(1, json(refused.body()).path("projects").asInt())
         assertEquals(204, app.delete("${base()}/$project?version=0", owner).statusCode())
-        assertEquals(204, app.delete("/api/organizations/$orgId/customers/$owned?version=0", owner).statusCode())
+        assertEquals(204, app.delete("/api/organizations/${TestAuth.organizationCode(orgId)}/customers/$owned?version=0", owner).statusCode())
     }
 
     @Test
@@ -186,6 +186,6 @@ class ProjectApiTest(
         assertEquals(200, app.put("${base()}/$id", body("name" to "Planned 2", "version" to "0"), planner).statusCode())
         assertEquals(403, app.delete("${base()}/$id?version=1", planner).statusCode())
         // No customer rights: the customer list is closed, though projects name their customer by ID.
-        assertEquals(403, app.get("/api/organizations/$orgId/customers", planner).statusCode())
+        assertEquals(403, app.get("/api/organizations/${TestAuth.organizationCode(orgId)}/customers", planner).statusCode())
     }
 }

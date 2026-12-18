@@ -49,7 +49,7 @@ function errorText(e: unknown): string {
     LAST_OWNER: "An organization needs at least one owner.",
     ALREADY_A_MEMBER: "This user is already a member.",
     SLUG_TAKEN: "This slug is already in use.",
-    INVALID_SLUG: "Slug: lowercase letters, digits and dashes.",
+    INVALID_SLUG: "Slug: a lowercase letter first, then lowercase letters, digits and dashes.",
     INVITATION_NOT_FOUND: "This invitation is invalid, used or expired.",
     ACCOUNT_EXISTS: "An account exists for this address. Sign in to accept.",
     ROLE_EXCEEDS_YOUR_PERMISSIONS: "You can only assign roles that do not exceed your own permissions.",
@@ -207,11 +207,11 @@ function CreateOrganization() {
           Name <input name="name" required maxLength={100} />
         </label>
         <label>
-          Slug <input name="slug" required pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" maxLength={63} />
+          Slug <input name="slug" required pattern="[a-z]([a-z0-9-]*[a-z0-9])?" maxLength={63} />
         </label>
         <label>
-          Code (4 letters A-Z, fixed once created; leave empty for a suggestion){" "}
-          <input name="code" pattern="[A-Za-z]{4}" minLength={4} maxLength={4} autoComplete="off" />
+          Code (4 characters: a letter A-Z, then letters or digits; fixed once created; leave empty for a suggestion){" "}
+          <input name="code" pattern="[A-Za-z][A-Za-z0-9]{3}" minLength={4} maxLength={4} autoComplete="off" />
         </label>
         <label>
           Owner email <input name="ownerEmail" type="email" required />

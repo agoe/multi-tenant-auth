@@ -185,7 +185,7 @@ function OrganizationHome() {
   if (!organization) return null;
   async function ping() {
     try {
-      const body = await apiGet<{ pong: boolean }>(`/api/organizations/${encodeURIComponent(organization!.id)}/ping`);
+      const body = await apiGet<{ pong: boolean }>(`/api/organizations/${encodeURIComponent(organization!.code)}/ping`);
       setResult(body.pong ? "pong" : "unexpected answer");
     } catch (e) {
       setResult(e instanceof ApiError ? `${e.status} ${e.reason}` : "failed");
@@ -238,7 +238,7 @@ const customersRoute = createRoute({
   loader: async ({ deps, parentMatchPromise }) => {
     const { organization } = (await parentMatchPromise).loaderData!;
     if (!organization) return { list: { error: "" } as const };
-    const list = await customers(organization.id)
+    const list = await customers(organization.code)
       .list(deps.q)
       .catch((e: unknown) => ({ error: describeError(e) }));
     return { list };
@@ -314,13 +314,13 @@ const customerRoute = createRoute({
     if (!organization) return { customer: null, error: "", projectList: null };
     let customer: Customer;
     try {
-      customer = await customers(organization.id).get(params.customerId);
+      customer = await customers(organization.code).get(params.customerId);
     } catch (e) {
       return { customer: null as Customer | null, error: describeError(e), projectList: null };
     }
     // The customer's projects, when the user may see projects.
     const projectList = can(permissions, "project", "read")
-      ? await projects(organization.id)
+      ? await projects(organization.code)
           .list({ customerId: customer.id })
           .catch((e: unknown) => ({ error: describeError(e, "project") }))
       : null;
@@ -399,7 +399,7 @@ const projectsRoute = createRoute({
   loader: async ({ deps, parentMatchPromise }) => {
     const { organization } = (await parentMatchPromise).loaderData!;
     if (!organization) return { list: { error: "" } as const };
-    const list = await projects(organization.id)
+    const list = await projects(organization.code)
       .list({ q: deps.q })
       .catch((e: unknown) => ({ error: describeError(e, "project") }));
     return { list };
@@ -440,7 +440,7 @@ const newProjectRoute = createRoute({
   loader: async ({ deps, parentMatchPromise }) => {
     const { organization, permissions } = (await parentMatchPromise).loaderData!;
     if (!organization || !can(permissions, "customer", "read")) return { customer: null, choices: undefined };
-    const api = customers(organization.id);
+    const api = customers(organization.code);
     if (deps.customerId) {
       const customer = await api.get(deps.customerId).catch(() => null);
       if (customer) return { customer: customer as Customer | null, choices: undefined };
@@ -499,14 +499,14 @@ async function loadProject(
   const canCustomers = can(permissions, "customer", "read");
   let customer: Customer | null = null;
   if (customerId !== undefined && canCustomers) {
-    customer = await customers(organization.id)
+    customer = await customers(organization.code)
       .get(customerId)
       .catch(() => null);
     if (!customer) return { project: null, customer: null, error: "", fallback: "customers" };
   }
   let project: Project;
   try {
-    project = await projects(organization.id).get(projectId);
+    project = await projects(organization.code).get(projectId);
   } catch (e) {
     if (customerId !== undefined && customer) return { project: null, customer, error: "", fallback: "customer" };
     return { project: null, customer: null, error: describeError(e, "project"), fallback: null };
@@ -515,7 +515,7 @@ async function loadProject(
     return customer ? { project: null, customer, error: "", fallback: "customer" } : { project: null, customer: null, error: describeError(new ApiError(404, "not_found"), "project"), fallback: null };
   }
   if (!customer && canCustomers) {
-    customer = await customers(organization.id)
+    customer = await customers(organization.code)
       .get(project.customerId)
       .catch(() => null);
   }

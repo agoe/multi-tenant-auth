@@ -23,6 +23,7 @@ class TenantAuthorizationTest(
     private lateinit var outsider: String
     private lateinit var projectReader: String
     private lateinit var orgId: String
+    private lateinit var code: String
 
     @BeforeAll
     fun setUp() {
@@ -31,11 +32,12 @@ class TenantAuthorizationTest(
         val readerEmail = TestAuth.uniqueEmail("reader")
         projectReader = TestAuth.verifiedUser(readerEmail)
         orgId = TestAuth.createOrganization(owner, "acme")
+        code = TestAuth.organizationCode(orgId)
         TestAuth.createRole(owner, orgId, "project-reader", mapOf("project" to listOf("read")))
         TestAuth.addMember(orgId, readerEmail, "project-reader")
     }
 
-    private fun ping(cookie: String?, org: String = orgId) = app.get("/api/organizations/$org/ping", cookie)
+    private fun ping(cookie: String?, org: String = code) = app.get("/api/organizations/$org/ping", cookie)
 
     @Test
     fun `no session is 401`() {
@@ -49,6 +51,7 @@ class TenantAuthorizationTest(
         assertEquals(200, response.statusCode())
         val body = mapper.readTree(response.body())
         assertEquals(orgId, body.path("organizationId").asString())
+        assertEquals(code, body.path("org").asString())
         assertTrue(body.path("pong").asBoolean())
     }
 
@@ -58,7 +61,7 @@ class TenantAuthorizationTest(
             val cookie = TestAuth.verifiedUser(platformRole = role)
             val response = ping(cookie)
             assertEquals(200, response.statusCode(), "$role: ${response.body()}")
-            assertEquals(403, ping(cookie, "doesNotExist123").statusCode(), "$role on an unknown organization")
+            assertEquals(403, ping(cookie, "Q0Q0").statusCode(), "$role on an unknown organization")
         }
     }
 
@@ -70,13 +73,15 @@ class TenantAuthorizationTest(
     }
 
     @Test
-    fun `forged organization ID is 403`() {
-        assertEquals(403, ping(owner, "forged-org-id").statusCode())
+    fun `an unknown organization code is 403, like a foreign one`() {
+        assertEquals(403, ping(owner, "Z9Z9").statusCode())
     }
 
     @Test
-    fun `malformed organization ID is 404`() {
-        assertEquals(404, ping(owner, "bad%20id").statusCode())
+    fun `a malformed organization code is 404, and the ID is no longer accepted`() {
+        for (org in listOf("bad%20id", code.lowercase(), "1ABC", "ABCDE", orgId)) {
+            assertEquals(404, ping(owner, org).statusCode(), org)
+        }
     }
 
     @Test
@@ -88,11 +93,11 @@ class TenantAuthorizationTest(
 
     @Test
     fun `permissions hint matches the role`() {
-        val owners = mapper.readTree(app.get("/api/organizations/$orgId/permissions", owner).body())
+        val owners = mapper.readTree(app.get("/api/organizations/$code/permissions", owner).body())
         assertEquals(listOf("read", "create", "update", "delete"), owners.path("customer").values().map { it.asString() })
-        val readers = mapper.readTree(app.get("/api/organizations/$orgId/permissions", projectReader).body())
+        val readers = mapper.readTree(app.get("/api/organizations/$code/permissions", projectReader).body())
         assertEquals(setOf("project"), readers.propertyNames().toSet())
-        assertEquals(403, app.get("/api/organizations/$orgId/permissions", outsider).statusCode())
-        assertEquals(401, app.get("/api/organizations/$orgId/permissions").statusCode())
+        assertEquals(403, app.get("/api/organizations/$code/permissions", outsider).statusCode())
+        assertEquals(401, app.get("/api/organizations/$code/permissions").statusCode())
     }
 }

@@ -125,6 +125,36 @@ test("authorize: a non-member and a forged organization ID are not_member, never
   }
 });
 
+test("authorize by organization code (the Spring apps' API paths): same answers as by ID", async () => {
+  const db = clientAs(h.env, h.env.db.user, h.env.db.password);
+  await db.connect();
+  const code = (await db.query<{ code: string }>("SELECT code FROM organization WHERE id = $1", [orgId])).rows[0]!.code;
+  await db.end();
+  const allowed = await json(await h.internal("/authorize", { organizationCode: code, permissions: { customer: ["read"] } }, owner));
+  assert.deepEqual([allowed.status, allowed.body.allowed, allowed.body.organizationId, allowed.body.organizationCode], [200, true, orgId, code]);
+  const outsiders = await json(await h.internal("/authorize", { organizationCode: code, permissions: { customer: ["read"] } }, outsider));
+  assert.deepEqual([outsiders.body.allowed, outsiders.body.reason], [false, "not_member"]);
+  // An unknown code looks like any organization the user is not a member of.
+  const unknown = await json(await h.internal("/authorize", { organizationCode: "Q9Q9", permissions: { customer: ["read"] } }, owner));
+  assert.deepEqual([unknown.status, unknown.body.allowed, unknown.body.reason], [200, false, "not_member"]);
+  assert.equal((await h.internal("/authorize", { organizationCode: "Q9Q9", permissions: { customer: ["read"] } })).status, 401);
+  // Created under that code later: the cached "no such code" is dropped by the change notification.
+  const db2 = clientAs(h.env, h.env.db.user, h.env.db.password);
+  await db2.connect();
+  const newId = randomBytes(12).toString("hex");
+  await db2.query(`INSERT INTO organization (id, name, slug, code, "createdAt") VALUES ($1, 'Q', $2, 'Q9Q9', now())`, [newId, `q-${newId}`]);
+  await db2.query(
+    `INSERT INTO member (id, "organizationId", "userId", role, "createdAt")
+     SELECT $1, $2, "userId", 'owner', now() FROM member WHERE "organizationId" = $3 AND role = 'owner' LIMIT 1`,
+    [randomBytes(12).toString("hex"), newId, orgId],
+  );
+  await db2.end();
+  const created = await json(await h.internal("/authorize", { organizationCode: "Q9Q9", permissions: { customer: ["read"] } }, owner));
+  assert.deepEqual([created.body.allowed, created.body.organizationId], [true, newId]);
+  const perms = await json(await h.internal("/permissions", { organizationCode: code }, viewer));
+  assert.deepEqual(perms.body.permissions, { project: ["read"] });
+});
+
 test("authorize: a dynamic role without the permission is missing_permission", async () => {
   const denied = await json(await h.internal("/authorize", { organizationId: orgId, permissions: { customer: ["read"] } }, viewer));
   assert.deepEqual([denied.body.allowed, denied.body.reason], [false, "missing_permission"]);
@@ -140,6 +170,10 @@ test("authorize: unknown resources, actions and malformed bodies are 400", async
     { organizationId: "", permissions: { customer: ["read"] } },
     { organizationId: "has spaces", permissions: { customer: ["read"] } },
     { permissions: { customer: ["read"] } },
+    { organizationCode: "acme", permissions: { customer: ["read"] } },
+    { organizationCode: "1ACM", permissions: { customer: ["read"] } },
+    { organizationCode: "ACMEX", permissions: { customer: ["read"] } },
+    { organizationId: orgId, organizationCode: "ACME", permissions: { customer: ["read"] } },
   ]) {
     assert.equal((await h.internal("/authorize", body, owner)).status, 400, JSON.stringify(body));
   }

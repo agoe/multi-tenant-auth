@@ -44,7 +44,7 @@ class CustomerApiTest(
         otherOrgId = TestAuth.createOrganization(otherOwner, "others")
     }
 
-    private fun base(org: String = orgId) = "/api/organizations/$org/customers"
+    private fun base(org: String = orgId) = "/api/organizations/${TestAuth.organizationCode(org)}/customers"
 
     private fun body(vararg pairs: Pair<String, Any?>) = mapper.writeValueAsString(mapOf(*pairs))
 
@@ -161,7 +161,7 @@ class CustomerApiTest(
                 c.prepareStatement("INSERT INTO demo.customer (id, org, name, created_at, version) VALUES ('xyz', 'ABCD', 'n', now(), 0)")
                     .use { it.executeUpdate() }
             }
-            assertFailsWith<SQLException>("org must be 4 letters A-Z") {
+            assertFailsWith<SQLException>("org must be a letter, then 3 letters or digits") {
                 c.prepareStatement("INSERT INTO demo.customer (id, org, name, created_at, version) VALUES ('${ObjectIds.new()}', 'abcd', 'n', now(), 0)")
                     .use { it.executeUpdate() }
             }

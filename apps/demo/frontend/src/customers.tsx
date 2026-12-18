@@ -138,7 +138,7 @@ export function CustomerForm({
   onCancel: () => void;
   onReload: () => void;
 }) {
-  const api = customers(organization.id);
+  const api = customers(organization.code);
   const editable = customer ? can(permissions, "customer", "update") : can(permissions, "customer", "create");
   const deletable = customer !== undefined && can(permissions, "customer", "delete");
   const [name, setName] = useState(customer?.name ?? "");
