@@ -149,11 +149,6 @@ export const invitations = {
     apiPost<unknown>("/api/auth/invitation/sign-up", { invitationId, name, password }),
   accept: (invitationId: string) => apiPost<unknown>("/api/auth/organization/accept-invitation", { invitationId }),
   reject: (invitationId: string) => apiPost<unknown>("/api/auth/organization/reject-invitation", { invitationId }),
-  /** The signed-in user's open invitations (pending and not expired). */
-  async mine(): Promise<UserInvitation[]> {
-    const all = await apiGet<(UserInvitation & { status: string })[]>("/api/auth/organization/list-user-invitations");
-    return all.filter((i) => i.status === "pending" && new Date(i.expiresAt) > new Date());
-  },
 };
 
 export interface UserInvitation {
@@ -305,6 +300,8 @@ export interface Me {
   organization?:
     | (Organization & { role?: string; platformRole?: PlatformRole; permissions: Permission })
     | { id?: string; slug?: string; reason: "not_member" };
+  /** Only when asked for: open invitations to the user's email. */
+  invitations?: UserInvitation[];
 }
 
 export interface Start {
@@ -314,11 +311,16 @@ export interface Start {
   organization: Organization | null;
   /** UI hint for that organization; every request is still authorized on the server. */
   permissions: Permission;
+  /** Open invitations to the user's email, when asked for (else empty). */
+  invitations: UserInvitation[];
 }
 
 /** Signed out: null. */
-export async function start(slug?: string): Promise<Start | null> {
-  const me = await apiGet<Me>(slug ? `/api/me?org=${encodeURIComponent(slug)}` : "/api/me");
+export async function start(slug?: string, options: { invitations?: boolean } = {}): Promise<Start | null> {
+  const query = new URLSearchParams();
+  if (slug) query.set("org", slug);
+  if (options.invitations) query.set("invitations", "true");
+  const me = await apiGet<Me>(query.size ? `/api/me?${query}` : "/api/me");
   if (!me.user) return null;
   // Better Auth extends a session only on the browser's own get-session; ask for it when due.
   if (me.session.refreshDue) void auth.getSession().catch(() => undefined);
@@ -331,6 +333,7 @@ export async function start(slug?: string): Promise<Start | null> {
     organizations: me.organizations.map(({ id, name, slug: s }) => ({ id, name, slug: s })),
     organization: scoped ? { id: scoped.id, name: scoped.name, slug: scoped.slug } : null,
     permissions: scoped?.permissions ?? {},
+    invitations: me.invitations ?? [],
   };
 }
 

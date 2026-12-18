@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { ac, orgRoles, statements } from "./access.ts";
 import type { Auth } from "./auth.ts";
-import type { AuthCache, CachedSession, MembershipRow, OrganizationRow, RoleRow } from "./cache.ts";
+import type { AuthCache, CachedSession, InvitationRow, MembershipRow, OrganizationRow, RoleRow } from "./cache.ts";
 
 /**
  * The authorization context of a request (AUTH-SERVICE.md, "Authorization cache"): the session,
@@ -105,6 +105,22 @@ export class AuthorizationContext {
       const { rows } = await this.pool.query<OrganizationRow>("SELECT id, slug, name FROM organization ORDER BY name, id");
       return rows;
     });
+  }
+
+  /** Open invitations to this email that have not expired, soonest expiry first. */
+  async invitations(email: string): Promise<InvitationRow[]> {
+    const rows = await this.cache.through(this.cache.invitations, email.toLowerCase(), async () => {
+      const { rows } = await this.pool.query<InvitationRow>(
+        `SELECT i.id, i.role, o.name AS "organizationName", i."expiresAt"
+           FROM invitation i JOIN organization o ON o.id = i."organizationId"
+          WHERE i.email = $1 AND i.status = 'pending'
+          ORDER BY i."expiresAt", i.id`,
+        [email.toLowerCase()],
+      );
+      return rows;
+    });
+    const now = Date.now();
+    return rows.filter((i) => new Date(i.expiresAt).getTime() > now);
   }
 
   private roleRows(organizationId: string): Promise<RoleRow[]> {

@@ -168,6 +168,22 @@ class CustomerApiTest(
     }
 
     @Test
+    fun `the name search can use the trigram index`() {
+        TestDatabase.connect("demo_runtime").use { c ->
+            c.createStatement().use { it.execute("SET enable_seqscan = off") }
+            // The condition Hibernate generates for ...NameContainingIgnoreCase (see the dev SQL log);
+            // the organization condition is left out, so only the trigram index can serve it.
+            val plan = c.prepareStatement(
+                "EXPLAIN SELECT id FROM demo.customer WHERE upper(name) LIKE upper(?) ESCAPE '\\'",
+            ).use { st ->
+                st.setString(1, "%acme%")
+                st.executeQuery().use { rs -> generateSequence { if (rs.next()) rs.getString(1) else null }.joinToString("\n") }
+            }
+            assertTrue("customer_name_trgm_idx" in plan, plan)
+        }
+    }
+
+    @Test
     fun `every repository of the app exposes scoped methods only`() {
         val scanner = object : ClassPathScanningCandidateComponentProvider(false) {
             override fun isCandidateComponent(beanDefinition: AnnotatedBeanDefinition) = beanDefinition.metadata.isInterface

@@ -191,4 +191,9 @@ Every request also runs one `SELECT 1` on the listening connection (the barrier)
 
 **After pulling:** run `scripts/db-migrate.sh auth` once to install the triggers.
 
+Also in this part:
+- The account home page gets its open invitations with `GET /api/me?invitations=true` (from the cache, invalidated by a trigger on `invitation`) instead of Better Auth's `list-user-invitations`, which read the whole table: 1 call and 0 SQL when warm.
+- Customer name search: trigram GIN index `customer_name_trgm_idx` on `upper(name)`, in `apps/demo/backend/src/main/resources/db/schema-extras.sql` (run by `db-migrate.sh` after Hibernate's update). With 100,000 customers in one organization: 120 ms to 0.7 ms; a rare term 35 ms to 0.4 ms. `pg_trgm` lives in schema `extensions`, created by `db-setup.sh`.
+- **After pulling these:** run `scripts/db-setup.sh` (as the Postgres superuser, for `pg_trgm`), then `scripts/db-migrate.sh`.
+
 **Next:** P4 part 2b, projects.

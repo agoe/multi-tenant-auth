@@ -69,8 +69,15 @@ class AuthServiceClient(
      * The authorization context for GET /api/me: user, organizations, and role and permissions in
      * the organization with the given slug. null on any failure; 401 is passed back.
      */
-    fun context(cookie: String?, organizationSlug: String?): Pair<Int, JsonNode?>? =
-        post("/internal/context", cookie, if (organizationSlug == null) emptyMap() else mapOf("organizationSlug" to organizationSlug))
+    fun context(cookie: String?, organizationSlug: String?, invitations: Boolean = false): Pair<Int, JsonNode?>? =
+        post(
+            "/internal/context",
+            cookie,
+            buildMap {
+                if (organizationSlug != null) put("organizationSlug", organizationSlug)
+                if (invitations) put("invitations", true)
+            },
+        )
 
     private fun post(path: String, cookie: String?, body: Any): Pair<Int, JsonNode?>? {
         val request =

@@ -115,10 +115,10 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   loader: async () => {
-    const started = await start().catch(() => null);
+    // One call: session, organizations and open invitations.
+    const started = await start(undefined, { invitations: true }).catch(() => null);
     if (!started) return { session: null, organizations: [] as Organization[], pending: [] as UserInvitation[] };
-    const pending = await invitations.mine().catch(() => [] as UserInvitation[]);
-    return { session: started.session, organizations: started.organizations, pending };
+    return { session: started.session, organizations: started.organizations, pending: started.invitations };
   },
   component: Home,
 });

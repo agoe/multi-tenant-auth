@@ -25,6 +25,11 @@ BEGIN
     END IF;
   ELSIF TG_TABLE_NAME = 'organization' THEN
     PERFORM pg_notify('auth_cache', json_build_object('t', 'organization', 'org', r.id)::text);
+  ELSIF TG_TABLE_NAME = 'invitation' THEN
+    PERFORM pg_notify('auth_cache', json_build_object('t', 'invitation', 'email', lower(r.email))::text);
+    IF TG_OP = 'UPDATE' AND lower(OLD.email) IS DISTINCT FROM lower(NEW.email) THEN
+      PERFORM pg_notify('auth_cache', json_build_object('t', 'invitation', 'email', lower(OLD.email))::text);
+    END IF;
   ELSIF TG_TABLE_NAME = 'organizationRole' THEN
     PERFORM pg_notify('auth_cache', json_build_object('t', 'organizationRole', 'org', r."organizationId")::text);
     IF TG_OP = 'UPDATE' AND OLD."organizationId" IS DISTINCT FROM NEW."organizationId" THEN
@@ -47,7 +52,7 @@ DO $$
 DECLARE
   t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['session', 'user', 'member', 'organization', 'organizationRole'] LOOP
+  FOREACH t IN ARRAY ARRAY['session', 'user', 'member', 'organization', 'organizationRole', 'invitation'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS cache_change ON auth.%I', t);
     EXECUTE format(
       'CREATE TRIGGER cache_change AFTER INSERT OR UPDATE OR DELETE ON auth.%I FOR EACH ROW EXECUTE FUNCTION auth.notify_cache_change()',
@@ -55,7 +60,7 @@ BEGIN
     );
   END LOOP;
   -- TRUNCATE skips row triggers; one statement trigger per table clears the whole cache.
-  FOREACH t IN ARRAY ARRAY['session', 'user', 'member', 'organization', 'organizationRole'] LOOP
+  FOREACH t IN ARRAY ARRAY['session', 'user', 'member', 'organization', 'organizationRole', 'invitation'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS cache_truncate ON auth.%I', t);
     EXECUTE format(
       'CREATE TRIGGER cache_truncate AFTER TRUNCATE ON auth.%I FOR EACH STATEMENT EXECUTE FUNCTION auth.notify_cache_truncate()',
@@ -64,3 +69,7 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+-- A user's open invitations are looked up by email (Better Auth stores it in lower case); without
+-- this index every lookup reads the whole table.
+CREATE INDEX IF NOT EXISTS invitation_email_idx ON auth.invitation (email);

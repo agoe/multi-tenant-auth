@@ -30,6 +30,14 @@ export interface OrganizationRow {
   name: string;
 }
 
+/** An open invitation as the account app lists it; expiry is checked when it is read. */
+export interface InvitationRow {
+  id: string;
+  role: string | null;
+  organizationName: string;
+  expiresAt: Date;
+}
+
 export interface RoleRow {
   role: string;
   permission: string;
@@ -41,6 +49,7 @@ type Change =
   | { t: "member"; user: string; org: string }
   | { t: "organization"; org: string }
   | { t: "organizationRole"; org: string }
+  | { t: "invitation"; email: string }
   | { t: "all" };
 
 const TTL_MS = 5 * 60 * 1000;
@@ -166,6 +175,8 @@ export class AuthCache {
   readonly allOrganizations = new Store<"all", OrganizationRow[]>();
   /** Key: organization ID. */
   readonly roles = new Store<string, RoleRow[]>();
+  /** Key: email in lower case. */
+  readonly invitations = new Store<string, InvitationRow[]>();
   readonly stats: CacheStats = { hits: 0, misses: 0, evictions: 0 };
 
   /** False while the change listener is not connected: callers must not use the cache. */
@@ -235,6 +246,11 @@ export class AuthCache {
         // A membership load running now may list this organization under its old slug or name.
         this.memberships.invalidateLoads();
         this.roles.delete(change.org);
+        // Invitations carry the organization's name; renames are rare, so drop them all.
+        this.invitations.clear();
+        break;
+      case "invitation":
+        this.invitations.delete(change.email);
         break;
       case "organizationRole":
         this.roles.delete(change.org);
@@ -250,6 +266,7 @@ export class AuthCache {
     this.organizations.clear();
     this.allOrganizations.clear();
     this.roles.clear();
+    this.invitations.clear();
     this.sessionsById.clear();
     this.sessionsByUser.clear();
     this.membersByOrg.clear();

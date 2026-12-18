@@ -111,11 +111,12 @@ async function organizationScope(
  */
 export const context: InternalHandler = async (ctx, req, body) => {
   // The organization by ID, or by slug (the SPA has the slug from its URL).
-  const input = (body ?? {}) as { organizationId?: unknown; organizationSlug?: unknown };
+  const input = (body ?? {}) as { organizationId?: unknown; organizationSlug?: unknown; invitations?: unknown };
   const byId = input.organizationId != null;
   const bySlug = input.organizationSlug != null;
   const organizationId = byId ? parseOrganizationId(input.organizationId) : null;
   const slug = bySlug && typeof input.organizationSlug === "string" && SLUG.test(input.organizationSlug) ? input.organizationSlug : null;
+  if (input.invitations !== undefined && typeof input.invitations !== "boolean") return { status: 400, body: { reason: "bad_request" } };
   if ((byId && !organizationId) || (bySlug && !slug) || (byId && bySlug)) return { status: 400, body: { reason: "bad_request" } };
 
   const session = await ctx.session(cookieOf(req));
@@ -142,6 +143,17 @@ export const context: InternalHandler = async (ctx, req, body) => {
       session: { expiresAt: session.session.expiresAt, refreshDue: await ctx.refreshDue(session) },
       organizations,
       ...(organization ? { organization } : {}),
+      // Open invitations to the user's email, for the account app's home page (on request).
+      ...(input.invitations === true
+        ? {
+            invitations: (await ctx.invitations(session.user.email)).map((i) => ({
+              id: i.id,
+              role: i.role,
+              organizationName: i.organizationName,
+              expiresAt: new Date(i.expiresAt).toISOString(),
+            })),
+          }
+        : {}),
     },
   };
 };

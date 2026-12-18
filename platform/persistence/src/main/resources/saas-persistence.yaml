@@ -38,6 +38,14 @@ spring:
   datasource:
     username: "${saas.db.schema}_migrator"
     password: "${${saas.db.schema}_migrator_password}"
+  # After Hibernate's update, the app's own DDL that annotations cannot express (expression
+  # and GIN indexes): classpath db/schema-extras.sql, if the app has one. Idempotent statements only.
+  sql:
+    init:
+      mode: always
+      schema-locations: optional:classpath:db/schema-extras.sql
+      continue-on-error: false
   jpa:
+    defer-datasource-initialization: true
     hibernate:
       ddl-auto: update

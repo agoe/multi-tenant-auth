@@ -33,6 +33,7 @@ class PlatformApiController(
     @GetMapping(ME_PATH)
     fun me(
         @RequestParam(required = false) org: String?,
+        @RequestParam(required = false, defaultValue = "false") invitations: Boolean,
         request: HttpServletRequest,
         response: HttpServletResponse,
     ): JsonNode? {
@@ -42,7 +43,7 @@ class PlatformApiController(
         val signedOut = JsonNodeFactory.instance.objectNode().putNull("user")
         val cookie = request.getHeader(HttpHeaders.COOKIE)
         if (cookie.isNullOrEmpty()) return signedOut
-        val (status, json) = authService.context(cookie, org) ?: return null.also { ApiErrors.write(response, 503, "auth_unavailable") }
+        val (status, json) = authService.context(cookie, org, invitations) ?: return null.also { ApiErrors.write(response, 503, "auth_unavailable") }
         return when {
             status == 401 -> signedOut
             status != 200 || json == null -> null.also { ApiErrors.write(response, 503, "auth_unavailable") }

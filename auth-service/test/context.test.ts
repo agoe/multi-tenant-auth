@@ -242,6 +242,43 @@ test("revocation: organization deleted, and platform role changed", async () => 
   true);
 });
 
+test("open invitations come with the context on request, from the cache, and follow every change", async () => {
+  const email = uniqueEmail("invitee");
+  const invitee = await h.verifiedUser(email);
+  const invitations = async () => {
+    const res = await h.internal("/context", { invitations: true }, invitee);
+    assert.equal(res.status, 200);
+    return ((await res.json()) as { invitations: { id: string; organizationName: string; role: string }[] }).invitations;
+  };
+  assert.deepEqual(await invitations(), []);
+  assert.equal(((await (await h.internal("/context", {}, invitee)).json()) as Record<string, unknown>).invitations, undefined, "only on request");
+  assert.equal((await h.internal("/context", { invitations: "yes" }, invitee)).status, 400);
+
+  const invite = async () => {
+    const res = await h.post("/organization/invite-member", { email, role: "member", organizationId: orgId }, owner);
+    assert.equal(res.status, 200);
+    return ((await res.json()) as { id: string }).id;
+  };
+  const first = await invite();
+  assert.deepEqual((await invitations()).map((i) => [i.id, i.role]), [[first, "member"]]);
+  assert.equal(await poolCheckouts(invitations), 0, "warm: no table read");
+
+  await db.query(`UPDATE organization SET name = 'Renamed for invitations' WHERE id = $1`, [orgId]);
+  assert.equal((await invitations())[0]?.organizationName, "Renamed for invitations");
+
+  assert.equal((await h.post("/organization/cancel-invitation", { invitationId: first }, owner)).status, 200);
+  assert.deepEqual(await invitations(), []);
+
+  const second = await invite();
+  assert.deepEqual((await invitations()).map((i) => i.id), [second]);
+  await db.query(`UPDATE invitation SET "expiresAt" = now() - interval '1 minute' WHERE id = $1`, [second]);
+  assert.deepEqual(await invitations(), [], "expired");
+  await db.query(`UPDATE invitation SET "expiresAt" = now() + interval '1 day' WHERE id = $1`, [second]);
+  assert.equal((await invitations()).length, 1);
+  assert.equal((await h.post("/organization/reject-invitation", { invitationId: second }, invitee)).status, 200);
+  assert.deepEqual(await invitations(), []);
+});
+
 test("a lost listener connection empties and disables the cache until it reconnects", async () => {
   const m = await member("member");
   await authorize(m.cookie, orgId, { customer: ["read"] });
