@@ -99,6 +99,75 @@ test("an invitation for an existing account asks to sign in with the invited add
   await expect(page.getByText(`You joined ${tenant}`)).toBeVisible();
 });
 
+test("the owner defines a custom role and assigns it; an admin sees roles read-only", async ({ page }) => {
+  await page.goto(ACCOUNT);
+  expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
+  await page.getByRole("button", { name: tenant, exact: true }).click();
+  await page.getByRole("link", { name: "Roles" }).click();
+  await expect(page.getByRole("heading", { name: `${tenant}: roles` })).toBeVisible();
+  await page.getByLabel("Role name").fill("customer-editor");
+  const create = page.getByRole("group", { name: "Permissions of the new role" });
+  await create.getByRole("paragraph").filter({ hasText: /^customer:/ }).getByLabel("read").check();
+  await create.getByRole("paragraph").filter({ hasText: /^customer:/ }).getByLabel("update").check();
+  await page.getByRole("button", { name: "Create role" }).click();
+  await expect(page.getByRole("row", { name: /customer-editor/ })).toContainText("customer: read, update");
+
+  await page.getByRole("button", { name: "Edit customer-editor" }).click();
+  const edit = page.getByRole("group", { name: "Permissions of customer-editor" });
+  await edit.getByRole("paragraph").filter({ hasText: /^customer:/ }).getByLabel("update").uncheck();
+  await page.getByRole("button", { name: "Save customer-editor" }).click();
+  await expect(page.getByRole("row", { name: /customer-editor/ })).toContainText("customer: read");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Members" }).click();
+  await page.getByLabel(`Role of ${SEED.owner}`).selectOption("customer-editor");
+  await page.reload();
+  await expect(page.getByLabel(`Role of ${SEED.owner}`)).toHaveValue("customer-editor");
+  await page.getByRole("link", { name: "Roles" }).click();
+  await expect(page.getByRole("row", { name: /customer-editor/ })).toContainText("in use");
+  await expect(page.getByRole("button", { name: "Delete customer-editor" })).toHaveCount(0);
+  await signOut(page);
+
+  // memberEmail is an admin by now: manages members, not roles, and cannot change the owner.
+  expect(await signIn(page, memberEmail, PASSWORD)).toBe(200);
+  await page.goto(`${ACCOUNT}/o/${slug}/roles`);
+  await expect(page.getByText("Only owners can create or change roles.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create role" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(0);
+  await page.getByRole("link", { name: "Members" }).click();
+  await expect(page.getByLabel(`Role of ${ownerEmail}`)).toHaveCount(0);
+  await expect(page.getByLabel(`Role of ${SEED.owner}`)).toHaveValue("customer-editor");
+  await expect(page.getByLabel("Role", { exact: true }).locator("option", { hasText: "owner" })).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("invitations can be declined from the home page and from the invitation page", async ({ page }) => {
+  const declined = [`${tenant} B`, `${tenant} C`];
+  await page.goto(ACCOUNT);
+  expect(await signIn(page, SEED.superadmin, SEED.password)).toBe(200);
+  for (const [i, name] of declined.entries()) {
+    await page.getByLabel("Name").fill(name);
+    await page.getByLabel("Slug").fill(`${slug}-${"bc"[i]}`);
+    await page.getByLabel("Owner email").fill(ownerEmail);
+    await page.getByRole("button", { name: "Create organization" }).click();
+    await expect(page.getByText(`Created ${name}.`)).toBeVisible();
+  }
+  await signOut(page);
+
+  expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
+  const mine = page.getByRole("list", { name: "Your invitations" });
+  await expect(mine.getByRole("listitem")).toHaveCount(2);
+  await mine.getByRole("button", { name: `Decline invitation to ${declined[0]}` }).click();
+  await expect(mine.getByRole("listitem")).toHaveCount(1);
+
+  await mine.getByRole("link", { name: `Open invitation to ${declined[1]}` }).click();
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByText(`You declined the invitation to ${declined[1]}.`)).toBeVisible();
+  await page.getByRole("link", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Your invitations" })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Organizations" })).not.toContainText(declined[0]!);
+});
+
 test("signing out in the demo app also signs out of the account app", async ({ page }) => {
   await page.goto(DEMO);
   expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);

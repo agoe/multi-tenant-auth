@@ -26,8 +26,9 @@ Checked items were executed in the build container; see PROJECT-STATUS for dates
 - [x] Permission is evaluated for the organization in the URL, not the session's active organization; authorizing does not change the active organization.
 - [x] Non-member gets 403, not 401.
 - [x] Invite, accept; reject expired, reused, cancelled or wrong-identity invitations; unverified email cannot accept (Better Auth `requireEmailVerificationOnInvitation`; accounts from invitations start verified).
-- [ ] (Not yet: role administration UI and policy) Create, edit, assign and revoke custom roles; deny unauthorized role management and privilege escalation in both create and update; last owner protected; pre-defined roles cannot be deleted.
-- [ ] Membership and role revocation take effect on the next request (removal tested for platform administration; role change by members not yet).
+- [x] Create, edit, assign and revoke custom roles; deny unauthorized role management and privilege escalation in role create, update and assignment (invite and role change); no renames; roles in use cannot be deleted; last owner protected; pre-defined roles cannot be deleted (auth `roles.test.ts`; Playwright roles flow).
+- [x] Membership and role revocation take effect on the next request (removal by platform administration; role change by an owner).
+- [x] Invitations can be declined by the signed-in invitee (home page list and invitation page).
 - [x] Sign-up is disabled; accounts come only from invitations; `/organization/create` is closed and superadmin-created organizations start without members, with an owner invitation.
 - [x] Superadmin: every permission in every existing organization without membership; superviewer: read only; unknown organization 403; platform role not settable through the API; `/platform/*` refused to everyone else.
 - [x] Platform member administration keeps at least one owner, accepts only existing roles and refuses member IDs of other organizations.

@@ -1,25 +1,17 @@
 import { betterAuth } from "better-auth";
 import { organization } from "better-auth/plugins";
-import { createAccessControl } from "better-auth/plugins/access";
-import { adminAc, defaultStatements, memberAc, ownerAc } from "better-auth/plugins/organization/access";
 import { Pool } from "pg";
 import type { Env } from "./env.ts";
 import { createMailer, type Mailer } from "./mailer.ts";
+import { ac, MAX_ROLES_PER_ORGANIZATION, orgRoles } from "./access.ts";
 import { invitationMail, platform } from "./platform.ts";
+import { rolePolicy } from "./roles.ts";
 
-/** Static permission vocabulary. Dynamic roles per organization are stored by Better Auth. */
-const crud = ["read", "create", "update", "delete"] as const;
-export const statements = { ...defaultStatements, customer: crud, project: crud } as const;
-export const ac = createAccessControl(statements);
-
-const owner = ac.newRole({ ...ownerAc.statements, customer: [...crud], project: [...crud] });
-const admin = ac.newRole({ ...adminAc.statements, customer: [...crud], project: [...crud] });
-const member = ac.newRole({ ...memberAc.statements, customer: ["read"], project: ["read"] });
+export { ac, BUILT_IN_ORG_ROLES, statements } from "./access.ts";
 
 /** Platform roles (user.platformRole), separate from roles inside an organization. */
 export const PLATFORM_ROLES = ["user", "superadmin", "superviewer"] as const;
 export type PlatformRole = (typeof PLATFORM_ROLES)[number];
-export const BUILT_IN_ORG_ROLES = ["owner", "admin", "member"] as const;
 
 /** Invitations expire after 48 hours (decided 2026-12-17). */
 export const INVITATION_EXPIRES_IN_SECONDS = 48 * 60 * 60;
@@ -86,8 +78,8 @@ export function createAuth(env: Env, pool: Pool = createPool(env), mailer: Maile
     plugins: [
       organization({
         ac,
-        roles: { owner, admin, member },
-        dynamicAccessControl: { enabled: true, maximumRolesPerOrganization: 20 },
+        roles: orgRoles,
+        dynamicAccessControl: { enabled: true, maximumRolesPerOrganization: MAX_ROLES_PER_ORGANIZATION },
         teams: { enabled: false },
         // Organizations are created by superadmins only, through /platform/organization/create,
         // which does not make the creator a member (Better Auth's create always would).
@@ -100,6 +92,7 @@ export function createAuth(env: Env, pool: Pool = createPool(env), mailer: Maile
         },
       }),
       platform({ env, mailer }),
+      rolePolicy(),
     ],
   });
 }

@@ -95,7 +95,7 @@ Built-in protections to rely on and test (verified in source, confirm in the pin
 - Pre-defined roles cannot be deleted; custom role names cannot shadow pre-defined ones.
 - Updating member roles and leaving the organization refuse to leave it without an owner.
 
-Policy decisions to make in P2: who may manage roles (proposed: owners only), whether admins may assign custom roles, behaviour when a role in use is deleted, and a cap on roles per organization.
+Role-management policy (P2, `src/access.ts` and `src/roles.ts`, details in ACCOUNTS-AND-TENANTS.md): owners manage roles (admins keep `ac: read` only); non-owners may assign or invite only with roles within their own permissions, never `owner`, because Better Auth checks that only for `owner`; renaming roles is refused; roles used by members or pending invitations cannot be deleted; unknown actions and the disabled `team` resource are refused; at most 20 custom roles per organization.
 
 ## References to verify at implementation
 - https://www.better-auth.com/docs/adapters/postgresql
