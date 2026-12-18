@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Link,
   Outlet,
   redirect,
   useNavigate,
@@ -14,9 +15,15 @@ import {
   ApiError,
   apiGet,
   auth,
+  can,
+  customers,
+  organizationPermissions,
   platformRoleOf,
+  type Customer,
   type Organization,
+  type Permission,
 } from "@saas/api-client";
+import { CustomerForm, CustomerList, describeError } from "./customers.tsx";
 import { lastOrganization, OrganizationPicker, OrganizationSwitcher, PlatformBadge, SignInForm } from "@saas/ui";
 
 /**
@@ -124,7 +131,9 @@ const orgRoute = createRoute({
     const organizations = await accessibleOrganizations(session);
     const organization = organizations.find((o) => o.slug === params.slug) ?? null;
     if (organization) lastOrganization.set(organization.slug);
-    return { session, organizations, organization };
+    // A UI hint for what to offer; Spring still authorizes every request.
+    const permissions: Permission = organization ? await organizationPermissions(organization.id).catch(() => ({})) : {};
+    return { session, organizations, organization, permissions };
   },
   component: OrganizationLayout,
 });
@@ -145,6 +154,7 @@ function OrganizationLayout() {
             onSelect={(org) => void navigate({ to: "/o/$slug", params: { slug: org.slug } })}
           />
           <h2>{organization.name}</h2>
+          <OrganizationNav slug={organization.slug} permissions={orgRoute.useLoaderData().permissions} />
           <Outlet />
         </>
       ) : (
@@ -190,7 +200,150 @@ function OrganizationHome() {
   );
 }
 
-const routeTree = rootRoute.addChildren([indexRoute, orgRoute.addChildren([orgHomeRoute])]);
+function OrganizationNav({ slug, permissions }: { slug: string; permissions: Permission }) {
+  return (
+    <nav aria-label="Pages">
+      <Link to="/o/$slug" params={{ slug }} activeOptions={{ exact: true }}>
+        Overview
+      </Link>
+      {can(permissions, "customer", "read") && (
+        <>
+          {" · "}
+          <Link to="/o/$slug/customers" params={{ slug }}>
+            Customers
+          </Link>
+        </>
+      )}
+    </nav>
+  );
+}
+
+const customersRoute = createRoute({
+  getParentRoute: () => orgRoute,
+  path: "/customers",
+  validateSearch: (search: Record<string, unknown>): { q?: string } =>
+    typeof search.q === "string" && search.q.trim() ? { q: search.q.trim().slice(0, 100) } : {},
+  loaderDeps: ({ search }) => ({ q: search.q ?? "" }),
+  loader: async ({ deps, parentMatchPromise }) => {
+    const { organization } = (await parentMatchPromise).loaderData!;
+    if (!organization) return { list: { error: "" } as const };
+    const list = await customers(organization.id)
+      .list(deps.q)
+      .catch((e: unknown) => ({ error: describeError(e) }));
+    return { list };
+  },
+  component: CustomersPage,
+});
+
+function CustomersPage() {
+  const { organization, permissions } = orgRoute.useLoaderData();
+  const { list } = customersRoute.useLoaderData();
+  const { q } = customersRoute.useSearch();
+  const navigate = useNavigate();
+  if (!organization) return null;
+  const slug = organization.slug;
+  return (
+    <CustomerList
+      key={q ?? ""}
+      organization={organization}
+      permissions={permissions}
+      list={list}
+      query={q ?? ""}
+      onSearch={(query) => void navigate({ to: "/o/$slug/customers", params: { slug }, search: query ? { q: query } : {} })}
+      onOpen={(c) => void navigate({ to: "/o/$slug/customers/$customerId", params: { slug, customerId: c.id } })}
+      onNew={() => void navigate({ to: "/o/$slug/customers/new", params: { slug } })}
+    />
+  );
+}
+
+const newCustomerRoute = createRoute({
+  getParentRoute: () => orgRoute,
+  path: "/customers/new",
+  component: NewCustomerPage,
+});
+
+function NewCustomerPage() {
+  const { organization, permissions } = orgRoute.useLoaderData();
+  const navigate = useNavigate();
+  if (!organization) return null;
+  const slug = organization.slug;
+  if (!can(permissions, "customer", "create")) {
+    return <p>You are not allowed to create customers in {organization.name}.</p>;
+  }
+  return (
+    <CustomerForm
+      organization={organization}
+      permissions={permissions}
+      onSaved={(c) => void navigate({ to: "/o/$slug/customers/$customerId", params: { slug, customerId: c.id }, replace: true })}
+      onDeleted={() => undefined}
+      onCancel={() => void navigate({ to: "/o/$slug/customers", params: { slug } })}
+      onReload={() => undefined}
+    />
+  );
+}
+
+const customerRoute = createRoute({
+  getParentRoute: () => orgRoute,
+  path: "/customers/$customerId",
+  loader: async ({ params, parentMatchPromise }) => {
+    const { organization } = (await parentMatchPromise).loaderData!;
+    if (!organization) return { customer: null, error: "" };
+    try {
+      return { customer: await customers(organization.id).get(params.customerId), error: "" };
+    } catch (e) {
+      return { customer: null as Customer | null, error: describeError(e) };
+    }
+  },
+  component: CustomerPage,
+});
+
+function CustomerPage() {
+  const { organization, permissions } = orgRoute.useLoaderData();
+  const { customer, error } = customerRoute.useLoaderData();
+  const navigate = useNavigate();
+  const router = useRouter();
+  const [saved, setSaved] = useState(false);
+  if (!organization) return null;
+  const slug = organization.slug;
+  const back = () => void navigate({ to: "/o/$slug/customers", params: { slug } });
+  if (!customer) {
+    return (
+      <section>
+        <p role="alert">{error}</p>
+        <button type="button" onClick={back}>
+          Back to the list
+        </button>
+      </section>
+    );
+  }
+  return (
+    <>
+      <CustomerForm
+        // A new key after a reload or save resets the form to the loaded customer.
+        key={`${customer.id}:${customer.version}`}
+        organization={organization}
+        permissions={permissions}
+        customer={customer}
+        onSaved={() => {
+          setSaved(true);
+          void router.invalidate();
+        }}
+        onDeleted={back}
+        onCancel={back}
+        onReload={() => {
+          setSaved(false);
+          void router.invalidate();
+        }}
+      />
+      {saved && <p role="status">Saved.</p>}
+    </>
+  );
+}
+
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  orgRoute.addChildren([orgHomeRoute, customersRoute, newCustomerRoute, customerRoute]),
+]);
 
 export const router = createRouter({ routeTree, defaultPreloadStaleTime: 0 });
 

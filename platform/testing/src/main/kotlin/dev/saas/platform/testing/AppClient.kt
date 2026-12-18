@@ -22,6 +22,20 @@ class AppClient(private val port: Int, private val origin: String = TestAuth.ori
         cookie: String? = null,
         withCsrf: Boolean = true,
         headers: Map<String, String> = emptyMap(),
+    ): HttpResponse<String> = write("POST", path, json, cookie, withCsrf, headers)
+
+    fun put(path: String, json: String, cookie: String? = null): HttpResponse<String> = write("PUT", path, json, cookie)
+
+    fun delete(path: String, cookie: String? = null, withCsrf: Boolean = true): HttpResponse<String> =
+        write("DELETE", path, null, cookie, withCsrf)
+
+    private fun write(
+        method: String,
+        path: String,
+        json: String?,
+        cookie: String? = null,
+        withCsrf: Boolean = true,
+        headers: Map<String, String> = emptyMap(),
     ): HttpResponse<String> {
         var cookies = cookie
         val extra = headers.toMutableMap()
@@ -33,9 +47,9 @@ class AppClient(private val port: Int, private val origin: String = TestAuth.ori
         }
         return send(
             request(path, cookies, extra)
-                .header("Content-Type", "application/json")
+                .apply { if (json != null) header("Content-Type", "application/json") }
                 .header("Origin", origin)
-                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .method(method, if (json == null) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofString(json))
                 .build(),
         )
     }

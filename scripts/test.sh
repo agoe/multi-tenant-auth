@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs all automated tests against a throwaway database on the local PostgreSQL install.
 #   1. Drops leftover saas_test_* databases from aborted runs (only that prefix, never anything else).
-#   2. Creates saas_test_<run id> with the setup scripts, runs the auth CLI migration.
+#   2. Creates saas_test_<run id> with the setup scripts, runs every schema migration (db-migrate.sh all).
 #   3. Runs auth-service tests (node:test) and frontend typechecks.
 #   4. Starts a test mail sink and the auth service on the run's database, then runs the Spring
 #      tests of every module (JUnit) against them. The Spring tests run the Hibernate
@@ -32,7 +32,7 @@ cleanup() {
 trap cleanup EXIT
 echo "== test database $DB_NAME"
 "$ROOT_DIR/scripts/db-setup.sh" >/dev/null
-"$ROOT_DIR/scripts/db-migrate.sh" auth >/dev/null
+"$ROOT_DIR/scripts/db-migrate.sh" all >/dev/null
 
 echo "== auth-service tests"
 ( auth_env auth_runtime; cd "$ROOT_DIR/auth-service" && pnpm --silent test )

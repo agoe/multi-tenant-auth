@@ -153,6 +153,15 @@ object TestAuth {
         check(response.statusCode() == 200) { "create role ${response.statusCode()}: ${response.body()}" }
     }
 
+    fun updateRole(cookie: String, organizationId: String, role: String, permission: Map<String, List<String>>) {
+        val response = post(
+            "/organization/update-role",
+            mapOf("organizationId" to organizationId, "roleName" to role, "data" to mapOf("permission" to permission)),
+            cookie,
+        )
+        check(response.statusCode() == 200) { "update role ${response.statusCode()}: ${response.body()}" }
+    }
+
     /** Adds a membership directly (the invitation flow is covered by the auth-service tests). */
     fun addMember(organizationId: String, email: String, role: String) {
         TestDatabase.connect("auth_runtime").use { c ->

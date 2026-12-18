@@ -15,6 +15,8 @@ const pages = [
   `${DEMO}/`,
   `${DEMO}/o/test-org`,
   `${DEMO}/o/second-org`,
+  `${DEMO}/o/test-org/customers`,
+  `${DEMO}/o/second-org/customers`,
 ];
 
 for (const email of [SEED.superadmin, SEED.viewer, SEED.owner]) {
@@ -42,7 +44,7 @@ for (const email of [SEED.superadmin, SEED.viewer, SEED.owner]) {
       await page.waitForLoadState("networkidle");
       await expect(page.getByRole("heading").first(), url).toBeVisible();
       expect(await page.getByRole("alert").allInnerTexts(), url).toEqual([]);
-      if (url.endsWith("/ping") || url.includes(`${DEMO}/o/`)) {
+      if (/\/o\/[^/]+$/.test(url) && url.startsWith(DEMO)) {
         await page.getByRole("button", { name: "Ping" }).click();
         await expect(page.locator("output"), url).toHaveText("pong");
       }

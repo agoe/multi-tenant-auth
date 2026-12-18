@@ -40,11 +40,11 @@ Checked items were executed in the build container; see PROJECT-STATUS for dates
 - [x] Tenant slug routes: one membership opens directly, several show the picker, foreign slug shows "No access"; client routes are served `index.html`, API paths never are.
 
 ## Tenant data (P4)
-- [ ] Cross-tenant read/write/delete/list/search/count and nested-reference attacks denied (404), also at the database level via composite keys.
+- [ ] Cross-tenant read/write/delete/list/search/count and nested-reference attacks denied (404), also at the database level via composite keys. *(Customers done in P4 part 1; nested references come with projects.)*
 - [ ] Deep links with foreign or unknown ancestor IDs fall back to the valid prefix and leak nothing.
-- [ ] Body-supplied `organizationId` that differs from the route is rejected.
-- [ ] Customer/project CRUD, 422 field errors, and stale version conflicts (409) with edits preserved.
-- [ ] Build fails if a tenant-facing repository exposes unscoped methods.
+- [x] Body-supplied `organizationId` that differs from the route is rejected.
+- [ ] Customer/project CRUD, 422 field errors, and stale version conflicts (409) with edits preserved. *(Customers done in P4 part 1, including the browser conflict flow.)*
+- [x] Build fails if a tenant-facing repository exposes unscoped methods.
 - [ ] Two browser tabs in different organizations cannot mix permissions or data.
 
 ## Frontend (P5, P6)

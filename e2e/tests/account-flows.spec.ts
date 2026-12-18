@@ -141,6 +141,76 @@ test("the owner defines a custom role and assigns it; an admin sees roles read-o
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("customers: a custom role sees them read-only, and can edit once the owner grants update", async ({ page }) => {
+  const customer = `Acme ${slug}`;
+  // The owner creates and edits a customer in the demo app.
+  await page.goto(DEMO);
+  expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
+  await page.goto(`${DEMO}/o/${slug}`);
+  await page.getByRole("link", { name: "Customers" }).click();
+  await expect(page.getByText("No customers yet.")).toBeVisible();
+  await page.getByRole("button", { name: "New customer" }).click();
+  await page.getByLabel("Email", { exact: true }).fill("not an email");
+  await page.getByLabel("Name", { exact: true }).fill(customer);
+  await page.getByLabel("Email", { exact: true }).evaluate((el: HTMLInputElement) => (el.type = "text"));
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByText("Not a valid email address.")).toBeVisible();
+  await page.getByLabel("Email", { exact: true }).fill("acme@example.test");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByRole("heading", { name: customer })).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill(`${customer} Ltd`);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await expect(page.getByRole("heading", { name: `${customer} Ltd` })).toBeVisible();
+  await signOut(page);
+
+  // owner@example.test has customer-editor, which is customer:read by now: read-only.
+  expect(await signIn(page, SEED.owner, SEED.password)).toBe(200);
+  await page.goto(`${DEMO}/o/${slug}/customers`);
+  await expect(page.getByText(/but not change them/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "New customer" })).toHaveCount(0);
+  await page.getByRole("link", { name: `${customer} Ltd` }).click();
+  await expect(page.getByText("Read-only: you can view this customer, but not change it.")).toBeVisible();
+  await expect(page.getByLabel("Name", { exact: true })).not.toBeEditable();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Delete customer" })).toHaveCount(0);
+  await signOut(page);
+
+  // The owner grants customer:update to customer-editor in the account app.
+  await page.goto(ACCOUNT);
+  expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
+  await page.goto(`${ACCOUNT}/o/${slug}/roles`);
+  await page.getByRole("button", { name: "Edit customer-editor" }).click();
+  const edit = page.getByRole("group", { name: "Permissions of customer-editor" });
+  await edit.getByRole("paragraph").filter({ hasText: /^customer:/ }).getByLabel("update").check();
+  await page.getByRole("button", { name: "Save customer-editor" }).click();
+  await expect(page.getByRole("row", { name: /customer-editor/ })).toContainText("customer: read, update");
+  await signOut(page);
+
+  // Now owner@example.test can edit, but still not create or delete. Two tabs edit the same
+  // customer: the second save gets the conflict and keeps its edits.
+  await page.goto(DEMO);
+  expect(await signIn(page, SEED.owner, SEED.password)).toBe(200);
+  await page.goto(`${DEMO}/o/${slug}/customers`);
+  await expect(page.getByRole("button", { name: "New customer" })).toHaveCount(0);
+  await page.getByRole("link", { name: `${customer} Ltd` }).click();
+  await expect(page.getByRole("button", { name: "Delete customer" })).toHaveCount(0);
+  const second = await page.context().newPage();
+  await second.goto(page.url());
+  await expect(second.getByLabel("Name", { exact: true })).toHaveValue(`${customer} Ltd`);
+  await page.getByLabel("Name", { exact: true }).fill(`${customer} One`);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await second.getByLabel("Name", { exact: true }).fill(`${customer} Two`);
+  await second.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(second.getByText(/Someone else changed this customer/)).toBeVisible();
+  await expect(second.getByLabel("Name", { exact: true })).toHaveValue(`${customer} Two`);
+  await second.getByRole("button", { name: "Save my version anyway" }).click();
+  await expect(second.getByRole("status")).toHaveText("Saved.");
+  await expect(second.getByRole("heading", { name: `${customer} Two` })).toBeVisible();
+  await second.close();
+});
+
 test("invitations can be declined from the home page and from the invitation page", async ({ page }) => {
   const declined = [`${tenant} B`, `${tenant} C`];
   await page.goto(ACCOUNT);

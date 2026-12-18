@@ -145,3 +145,24 @@ Already in place from P1: SPA CSRF on every write including the auth gateway, Be
 | `GET /api/organizations/{id}/ping` | 1 (`/internal/authorize`) | 7 (session and user twice, member, user, organization roles) | 0 |
 
 Two findings, not changed yet: Better Auth's `organization/list` loads each organization separately (N+1), and `/internal/authorize` resolves the session twice (once for the session, once inside `hasPermission`). Both are cheap at this size (1 to 2 ms per statement locally); candidates for P8 if they matter.
+
+## P4 (part 1) Customers — implemented, awaiting owner review (2026-12-18)
+
+The first tenant entity, and the owner's request to see a custom role at work on real data.
+
+**Delivered**
+- Demo app: `Customer` entity (24-hex ObjectId, `organization_id`, `@Version`, check constraint on the ID, unique `(organization_id, id)` as the target of project foreign keys), `CustomerRepository` extends `Repository` with scoped finders only, service with validation and version checks, REST API under `/api/organizations/{orgId}/customers` guarded by `customer:read|create|update|delete`.
+- Platform: `ApiException` with a handler (404, 422 `{errors}`, 409 `{currentVersion}`, 400 without parser details) and `ObjectIds.new()`.
+- Demo frontend: customers list with search, create, view and edit, delete with confirmation; offers only what the permissions hint allows; edit conflicts keep the user's edits ("Save my version anyway" or "Discard my edits and reload").
+- `scripts/test.sh` now runs every schema migration (`db-migrate.sh all`) before the Spring tests.
+
+**Tests (this container)**
+- `scripts/test.sh`: auth service 70/70; Spring 56/56 (new `CustomerApiTest`, 8 tests: CRUD, 409 with current version, 422 fields, other tenant's customer 404 and its list 403, malformed IDs 404, a custom role with `customer:read` that gains `update` on the next request, DB constraints, repository rule).
+- `scripts/e2e.sh`: 13/13 against the Vite dev server and against `DEV_FRONTEND=built` (strict CSP). New flow: owner creates and edits a customer; `customer-editor` (read) sees it read-only; the owner grants update in the account app; the member edits, and a second tab gets the conflict and saves anyway. The walkthrough covers the customers pages for every role.
+
+**Decisions and deviations**
+- `id` is `varchar(24)` with a check constraint, not `char(24)`: Hibernate's schema validation expects `varchar` for a `String`.
+- Delete takes the version as a query parameter (no body on DELETE).
+- After pulling, run `scripts/db-migrate.sh demo` to create the `customer` table in the dev database.
+
+**Next:** P4 part 2, projects (composite foreign key to customers, nested deep links).
