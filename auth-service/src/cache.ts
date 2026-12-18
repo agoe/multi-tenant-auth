@@ -1,3 +1,4 @@
+import { LRUCache } from "lru-cache";
 import { Client } from "pg";
 import type { Env } from "./env.ts";
 
@@ -44,35 +45,73 @@ type Change =
 
 const TTL_MS = 5 * 60 * 1000;
 const MAX_ENTRIES = 10_000;
+/** How long a request waits for the barrier before it goes on without the cache. */
+const SYNC_TIMEOUT_MS = 2_000;
+/** Size budget per store, in rows: a list of 500 memberships weighs 500, a session 1. */
+const MAX_ROWS = 100_000;
 
-/** A Map with a lifetime per entry and a size bound (oldest entries go first). */
-class Store<K, V> {
-  private readonly entries = new Map<K, { value: V; until: number }>();
+/**
+ * One kind of cached value: least-recently-used order, a lifetime per entry, and a bound on
+ * entries and on rows (lru-cache). It also knows which loads may still be stored: a load
+ * remembers the store's epoch and its key's version before it starts, and is dropped if
+ * either moved, that is, if a change touched this key or this store while it ran.
+ */
+export class Store<K extends {}, V extends {}> {
+  private readonly lru: LRUCache<K, V>;
+  private readonly versions = new Map<K, number>();
+  private epoch = 0;
+  private readonly onRemove?: (key: K, value: V) => void;
+
+  constructor(onRemove?: (key: K, value: V) => void) {
+    this.onRemove = onRemove;
+    this.lru = new LRUCache<K, V>({
+      max: MAX_ENTRIES,
+      ttl: TTL_MS,
+      maxSize: MAX_ROWS,
+      sizeCalculation: (value) => (Array.isArray(value) ? Math.max(1, value.length) : 1),
+      dispose: (value, key) => this.onRemove?.(key, value),
+    });
+  }
   get(key: K): V | undefined {
-    const entry = this.entries.get(key);
-    if (!entry) return undefined;
-    if (entry.until <= Date.now()) {
-      this.entries.delete(key);
-      return undefined;
-    }
-    return entry.value;
+    return this.lru.get(key);
+  }
+  /** Marks the start of a load; pass the result to `fresh` when it ends. */
+  mark(key: K): [number, number] {
+    return [this.epoch, this.versions.get(key) ?? 0];
+  }
+  fresh(key: K, [epoch, version]: [number, number]): boolean {
+    return epoch === this.epoch && version === (this.versions.get(key) ?? 0);
   }
   set(key: K, value: V): void {
-    this.entries.delete(key);
-    if (this.entries.size >= MAX_ENTRIES) this.entries.delete(this.entries.keys().next().value as K);
-    this.entries.set(key, { value, until: Date.now() + TTL_MS });
+    this.versions.delete(key); // only loads still running need it, and they see the bumped epoch or version
+    this.lru.set(key, value);
   }
+  /** Evicts one key, and stops loads of that key that are running now from being stored. */
   delete(key: K): void {
-    this.entries.delete(key);
+    this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
+    if (this.versions.size > MAX_ENTRIES) {
+      // Only running loads read versions; bumping the epoch drops them all, and the map with them.
+      this.epoch++;
+      this.versions.clear();
+    }
+    this.lru.delete(key);
   }
-  deleteWhere(test: (key: K, value: V) => boolean): void {
-    for (const [key, entry] of this.entries) if (test(key, entry.value)) this.entries.delete(key);
-  }
+  /** Evicts everything, and stops every running load of this store from being stored. */
   clear(): void {
-    this.entries.clear();
+    this.epoch++;
+    this.versions.clear();
+    this.lru.clear();
+  }
+  /** Stops every running load of this store from being stored, without evicting anything. */
+  invalidateLoads(): void {
+    this.epoch++;
+    this.versions.clear();
+  }
+  keys(): K[] {
+    return [...this.lru.keys()];
   }
   get size(): number {
-    return this.entries.size;
+    return this.lru.size;
   }
 }
 
@@ -82,13 +121,47 @@ export interface CacheStats {
   evictions: number;
 }
 
+/** Map from one key to a set of others, for reverse lookups. */
+class Index {
+  private readonly map = new Map<string, Set<string>>();
+  add(from: string, to: string): void {
+    let set = this.map.get(from);
+    if (!set) this.map.set(from, (set = new Set()));
+    set.add(to);
+  }
+  remove(from: string, to: string): void {
+    const set = this.map.get(from);
+    if (set?.delete(to) && set.size === 0) this.map.delete(from);
+  }
+  take(from: string): string[] {
+    const set = this.map.get(from);
+    this.map.delete(from);
+    return set ? [...set] : [];
+  }
+  clear(): void {
+    this.map.clear();
+  }
+}
+
 export class AuthCache {
-  /** Key: the signed session cookie value as the browser sent it. */
-  readonly sessions = new Store<string, CachedSession | null>();
+  /** Session cookie values by session ID and by user ID, so a change evicts without a scan. */
+  private readonly sessionsById = new Index();
+  private readonly sessionsByUser = new Index();
+  /** User IDs whose memberships list an organization, for organization changes. */
+  private readonly membersByOrg = new Index();
+
+  /** Key: the signed session cookie value as the browser sent it. false (unknown) is never kept. */
+  readonly sessions = new Store<string, CachedSession | false>((cookie, value) => {
+    if (!value) return;
+    this.sessionsById.remove(value.session.id, cookie);
+    this.sessionsByUser.remove(value.user.id, cookie);
+  });
   /** Key: user ID. */
-  readonly memberships = new Store<string, MembershipRow[]>();
-  /** Key: organization ID; null = does not exist. */
-  readonly organizations = new Store<string, OrganizationRow | null>();
+  readonly memberships = new Store<string, MembershipRow[]>((userId, rows) => {
+    for (const m of rows) this.membersByOrg.remove(m.organizationId, userId);
+  });
+  /** Key: organization ID; false = does not exist. */
+  readonly organizations = new Store<string, OrganizationRow | false>();
   /** Every organization, for superusers; one entry. */
   readonly allOrganizations = new Store<"all", OrganizationRow[]>();
   /** Key: organization ID. */
@@ -103,12 +176,16 @@ export class AuthCache {
    * reaches the listener a moment after its commit, so a request could otherwise arrive first.
    * Postgres delivers pending notifications on a connection before it answers a query there,
    * so one SELECT 1 on the listening connection is the barrier. Concurrent requests share one
-   * round trip; one that arrives while a round trip is under way waits for the next.
+   * round trip; one that arrives while a round trip is under way waits for the next. If the
+   * round trip takes too long, the cache is disabled and the listener reconnects.
    */
   sync: () => Promise<void> = async () => undefined;
 
-  /** Looks up a value, or loads and stores it. Loads are never stored while disabled. */
-  async through<K, V>(store: Store<K, V>, key: K, load: () => Promise<V>, keep: (value: V) => boolean = () => true): Promise<V> {
+  /**
+   * Looks up a value, or loads and stores it. A load is stored only if the cache is enabled,
+   * `keep` accepts it, and no change touched its key or store while it ran.
+   */
+  async through<K extends {}, V extends {}>(store: Store<K, V>, key: K, load: () => Promise<V>, keep: (value: V) => boolean = () => true): Promise<V> {
     if (this.enabled) {
       const hit = store.get(key);
       if (hit !== undefined) {
@@ -117,25 +194,35 @@ export class AuthCache {
       }
     }
     this.stats.misses++;
-    const generation = this.generation;
+    const mark = store.mark(key);
     const value = await load();
-    // A change that arrived while loading may not be in the loaded value: do not keep it.
-    if (this.enabled && generation === this.generation && keep(value)) store.set(key, value);
+    if (this.enabled && store.fresh(key, mark) && keep(value)) this.remember(store, key, value);
     return value;
   }
 
-  /** Bumped on every change, so a load that raced a change is not stored. */
-  private generation = 0;
+  private remember<K extends {}, V extends {}>(store: Store<K, V>, key: K, value: V): void {
+    store.set(key, value);
+    if (store === (this.sessions as unknown)) {
+      const s = value as unknown as CachedSession | false;
+      if (!s) return;
+      this.sessionsById.add(s.session.id, key as unknown as string);
+      this.sessionsByUser.add(s.user.id, key as unknown as string);
+    } else if (store === (this.memberships as unknown)) {
+      for (const m of value as unknown as MembershipRow[]) this.membersByOrg.add(m.organizationId, key as unknown as string);
+    }
+  }
 
   apply(change: Change): void {
-    this.generation++;
     this.stats.evictions++;
     switch (change.t) {
       case "session":
-        this.sessions.deleteWhere((_, v) => v?.session.id === change.id);
+        // A load of this session may be running under a cookie we have not indexed yet.
+        this.sessions.invalidateLoads();
+        for (const cookie of this.sessionsById.take(change.id)) this.sessions.delete(cookie);
         break;
       case "user":
-        this.sessions.deleteWhere((_, v) => v?.user.id === change.user);
+        this.sessions.invalidateLoads();
+        for (const cookie of this.sessionsByUser.take(change.user)) this.sessions.delete(cookie);
         this.memberships.delete(change.user);
         break;
       case "member":
@@ -144,7 +231,9 @@ export class AuthCache {
       case "organization":
         this.organizations.delete(change.org);
         this.allOrganizations.clear();
-        this.memberships.deleteWhere((_, rows) => rows.some((m) => m.organizationId === change.org));
+        for (const userId of this.membersByOrg.take(change.org)) this.memberships.delete(userId);
+        // A membership load running now may list this organization under its old slug or name.
+        this.memberships.invalidateLoads();
         this.roles.delete(change.org);
         break;
       case "organizationRole":
@@ -156,12 +245,14 @@ export class AuthCache {
   }
 
   clear(): void {
-    this.generation++;
     this.sessions.clear();
     this.memberships.clear();
     this.organizations.clear();
     this.allOrganizations.clear();
     this.roles.clear();
+    this.sessionsById.clear();
+    this.sessionsByUser.clear();
+    this.membersByOrg.clear();
   }
 }
 
@@ -216,10 +307,22 @@ export function listenForChanges(env: Env, cache: AuthCache, log = console): { s
     let inflight: Promise<void> | undefined;
     let queued: Promise<void> | undefined;
     const start = (): Promise<void> => {
-      inflight = c.query("SELECT 1").then(
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("barrier timeout")), SYNC_TIMEOUT_MS);
+      });
+      inflight = Promise.race([c.query("SELECT 1"), timeout]).then(
         () => undefined,
-        () => down(), // the connection failed: "end" follows; nothing is served from the cache
-      );
+        (error: unknown) => {
+          // The connection failed or hangs: stop serving from the cache, and drop the connection
+          // so that "end" reconnects. The request goes on without the cache.
+          down();
+          if ((error as Error)?.message === "barrier timeout") {
+            log.error("auth-service: cache listener did not answer in time; cache disabled until it reconnects");
+            c.end().catch(() => undefined);
+          }
+        },
+      ).finally(() => clearTimeout(timer));
       const current = inflight;
       void current.finally(() => {
         if (inflight === current) inflight = undefined;

@@ -57,15 +57,16 @@ export class AuthorizationContext {
         const headers = new Headers({ cookie: `${authCookies.sessionToken.name}=${value}` });
         // disableRefresh: internal calls never change the session; the browser's own get-session does.
         const result = (await this.auth.api.getSession({ headers, query: { disableRefresh: true } })) as CachedSession | null;
-        if (!result) return null;
+        if (!result) return false;
         return {
           session: { id: result.session.id, userId: result.session.userId, expiresAt: new Date(result.session.expiresAt) },
           user: { id: result.user.id, email: result.user.email, name: result.user.name, platformRole: result.user.platformRole },
         };
       },
-      (s) => s !== null, // unknown cookies are not cached
+      (s) => s !== false, // unknown cookies are not cached
     );
-    if (session && session.session.expiresAt.getTime() <= Date.now()) {
+    if (!session) return null;
+    if (session.session.expiresAt.getTime() <= Date.now()) {
       this.cache.sessions.delete(value);
       return null;
     }
@@ -91,11 +92,12 @@ export class AuthorizationContext {
     });
   }
 
-  organization(organizationId: string): Promise<OrganizationRow | null> {
-    return this.cache.through(this.cache.organizations, organizationId, async () => {
+  async organization(organizationId: string): Promise<OrganizationRow | null> {
+    const found = await this.cache.through(this.cache.organizations, organizationId, async () => {
       const { rows } = await this.pool.query<OrganizationRow>("SELECT id, slug, name FROM organization WHERE id = $1", [organizationId]);
-      return rows[0] ?? null;
+      return rows[0] ?? (false as const);
     });
+    return found || null;
   }
 
   allOrganizations(): Promise<OrganizationRow[]> {
