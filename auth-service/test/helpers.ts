@@ -2,7 +2,9 @@ import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import pg from "pg";
 import { createApp, type AuthApp } from "../src/app.ts";
+import type { PlatformRole } from "../src/auth.ts";
 import { loadEnv, type Env } from "../src/env.ts";
+import { addMember, ensureOrganization, provisionUser } from "../src/users.ts";
 import { startMailSink } from "./mail-sink.ts";
 
 /** The tests run against the throwaway database prepared by scripts/test.sh. */
@@ -60,19 +62,33 @@ export async function startHarness() {
       body: JSON.stringify(body),
     });
 
-  /** Signs up, follows the verification link from the mail sink, signs in; returns the cookie. */
-  async function verifiedUser(email: string, password = "correct horse battery staple"): Promise<string> {
-    const signUp = await post("/sign-up/email", { email, password, name: email.split("@")[0] });
-    if (signUp.status !== 200) throw new Error(`sign-up ${signUp.status}: ${await signUp.text()}`);
-    const link = new URL(sink.linkFor(email, "Verify"));
-    const verify = await fetch(`${url}${link.pathname}${link.search}`, {
-      redirect: "manual",
-      headers: { "x-real-ip": randomIp() },
-    });
-    if (verify.status >= 400) throw new Error(`verify ${verify.status}`);
+  /**
+   * A verified user (created directly: sign-up is invite-only), signed in; returns the cookie.
+   * platformRole makes it a superadmin or superviewer.
+   */
+  async function verifiedUser(
+    email: string,
+    password = "correct horse battery staple",
+    platformRole?: PlatformRole,
+  ): Promise<string> {
+    await provisionUser(app.auth, { email, name: email.split("@")[0] ?? email, password, platformRole });
     const signIn = await post("/sign-in/email", { email, password });
     if (signIn.status !== 200) throw new Error(`sign-in ${signIn.status}: ${await signIn.text()}`);
     return cookieFrom(signIn);
+  }
+
+  async function userId(email: string): Promise<string> {
+    const ctx = await app.auth.$context;
+    const found = await ctx.internalAdapter.findUserByEmail(email.toLowerCase());
+    if (!found) throw new Error(`no user ${email}`);
+    return found.user.id;
+  }
+
+  /** A new organization (unique slug) with the given user as its owner. */
+  async function organizationOwnedBy(email: string, name: string): Promise<string> {
+    const org = await ensureOrganization(app.auth, name, `${name}-${randomBytes(4).toString("hex")}`);
+    await addMember(app.auth, org.id, await userId(email), "owner");
+    return org.id;
   }
 
   const internal = (path: string, body: unknown, cookie = "") =>
@@ -94,6 +110,8 @@ export async function startHarness() {
     post,
     internal,
     verifiedUser,
+    userId,
+    organizationOwnedBy,
     async close() {
       await app.close();
       await sink.close();

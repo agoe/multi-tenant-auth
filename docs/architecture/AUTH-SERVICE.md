@@ -7,6 +7,8 @@ Two kinds of routes, on one listener:
 - **Public auth routes** under `/api/auth/*`, reached only through the Spring gateway allowlist.
 - **Internal routes** under `/internal/*`, reached only by Spring, requiring `Authorization: Bearer <service token>` (constant-time compare, token from a secret file). The gateway never forwards `/internal/*`.
 
+Since P2 the service also has our own Better Auth plugin (`src/platform.ts`): invite-only account creation and the superuser `/platform/*` endpoints, and `user.platformRole`. See [ACCOUNTS-AND-TENANTS](ACCOUNTS-AND-TENANTS.md).
+
 ## Schema and migrations
 - The pg Pool sets `search_path=auth`. The CLI does not create the schema, so P0 creates the `auth` schema and roles first.
 - Run `npx auth migrate` (pinned CLI) with the **auth migration role** as a separate step, after reviewing `generate` output. The runtime uses the **auth runtime role** (DML only). The service never migrates on startup.

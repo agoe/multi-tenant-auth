@@ -18,3 +18,5 @@ saas:
       - "POST /sign-out"
       - "GET /get-session"
       - "GET /organization/list"
+      # Superusers pick from every organization (platform.ts checks the platform role).
+      - "GET /platform/organizations"

@@ -11,7 +11,7 @@ import tools.jackson.databind.ObjectMapper
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** P1 gate: 401, 403 (non-member, missing permission), forged org ID, permissions hint. */
+/** P1 gate: 401, 403 (non-member, missing permission), forged org ID, permissions hint; superusers (P2). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class TenantAuthorizationTest(
@@ -50,6 +50,16 @@ class TenantAuthorizationTest(
         val body = mapper.readTree(response.body())
         assertEquals(orgId, body.path("organizationId").asString())
         assertTrue(body.path("pong").asBoolean())
+    }
+
+    @Test
+    fun `superadmin and superviewer may read any organization without being members`() {
+        for (role in listOf("superadmin", "superviewer")) {
+            val cookie = TestAuth.verifiedUser(platformRole = role)
+            val response = ping(cookie)
+            assertEquals(200, response.statusCode(), "$role: ${response.body()}")
+            assertEquals(403, ping(cookie, "doesNotExist123").statusCode(), "$role on an unknown organization")
+        }
     }
 
     @Test

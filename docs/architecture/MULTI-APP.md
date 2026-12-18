@@ -37,7 +37,7 @@ Apps pick up platform beans by scanning `dev.saas.platform` (`@SpringBootApplica
 ## Shared session
 - All apps live on subdomains of one registrable domain: `https://<app>.<PUBLIC_DOMAIN>` (locally `*.saas.localhost:8443`). The session cookie is set for the parent domain (Better Auth `advanced.crossSubDomainCookies` with `AUTH_COOKIE_DOMAIN`; verified in P1 with 1.7.30: Chromium accepts `Domain=.saas.localhost`; Firefox and Safari not yet checked).
 - Better Auth's `baseURL` is the account app, so every email link opens it. `trustedOrigins` lists every app origin (`AUTH_TRUSTED_ORIGINS`).
-- Each app's gateway allowlist forwards only sign-in, sign-out and get-session. Sign-up, verification, reset, invitation acceptance, and organization and role administration are forwarded by the account app only.
+- Each app's gateway allowlist forwards only sign-in, sign-out, get-session and the organization lists. Invitations (sign-up is invite-only), password reset, and member and platform administration are forwarded by the account app only ([ACCOUNTS-AND-TENANTS](ACCOUNTS-AND-TENANTS.md)).
 - Each app keeps its own CSRF cookie, scoped to its own host. Subdomains are same-site, so `SameSite=Lax` still sends the session cookie between them.
 - Sign-out clears the shared cookie, so it ends the session in every app; with no cookie cache, revocation is immediate everywhere.
 - Every app authorizes each request itself, with the organization taken from its URL (unchanged from [SPRING-SECURITY](SPRING-SECURITY.md)).

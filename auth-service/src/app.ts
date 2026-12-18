@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { toNodeHandler } from "better-auth/node";
 import type { Pool } from "pg";
-import { createAuth, createPool } from "./auth.ts";
+import { createAuth, createPool, type Auth } from "./auth.ts";
 import type { Env } from "./env.ts";
 import { authorize, permissions, type Reply } from "./internal.ts";
 import type { Mailer } from "./mailer.ts";
@@ -64,6 +64,7 @@ const internalRoutes: Record<string, typeof authorize> = {
 export interface AuthApp {
   server: Server;
   pool: Pool;
+  auth: Auth;
   close(): Promise<void>;
 }
 
@@ -112,6 +113,7 @@ export function createApp(env: Env, mailer?: Mailer): AuthApp {
   return {
     server,
     pool,
+    auth,
     async close() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await pool.end();

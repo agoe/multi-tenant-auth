@@ -1,14 +1,14 @@
 # Spring SaaS prototype
 
-Greenfield reference implementation for a secure multi-tenant SaaS platform: several apps (React/TSX SPA + Spring Boot/Kotlin each) sharing one private Better Auth service and one login session, on PostgreSQL with a separate schema for auth and for each app. Current state: **P0 foundation, multi-app layout** (see [PROJECT-STATUS](docs/PROJECT-STATUS.md)).
+Greenfield reference implementation for a secure multi-tenant SaaS platform: several apps (React/TSX SPA + Spring Boot/Kotlin each) sharing one private Better Auth service and one login session, on PostgreSQL with a separate schema for auth and for each app. Current state: **P0, P1 and the first part of P2 (superusers, invite-only accounts, tenant slugs)** (see [PROJECT-STATUS](docs/PROJECT-STATUS.md)).
 
-Start with [ARCHITECTURE](docs/ARCHITECTURE.md), [MULTI-APP](docs/architecture/MULTI-APP.md), [REQUIREMENTS](docs/REQUIREMENTS.md), [ROADMAP](docs/ROADMAP.md) and [PROJECT-STATUS](docs/PROJECT-STATUS.md). What changed in each revision and why: [REVIEW-CHANGES](docs/REVIEW-CHANGES.md). Implementation guidance is in [AGENTS.md](AGENTS.md). Existing application migration is explicitly excluded.
+Start with [ARCHITECTURE](docs/ARCHITECTURE.md), [MULTI-APP](docs/architecture/MULTI-APP.md), [ACCOUNTS-AND-TENANTS](docs/architecture/ACCOUNTS-AND-TENANTS.md), [REQUIREMENTS](docs/REQUIREMENTS.md), [ROADMAP](docs/ROADMAP.md) and [PROJECT-STATUS](docs/PROJECT-STATUS.md). What changed in each revision and why: [REVIEW-CHANGES](docs/REVIEW-CHANGES.md). Implementation guidance is in [AGENTS.md](AGENTS.md). Existing application migration is explicitly excluded.
 
 ## Layout
 | Path | What |
 |---|---|
 | `auth-service/` | Better Auth on `node:http` (TypeScript run directly by Node 26), pg Pool on schema `auth`; one service for all apps |
-| `apps/account/` | Central account app: sign-up, verification, recovery, account administration (backend + frontend) |
+| `apps/account/` | Central account app: invitations (invite-only accounts), recovery, organization and member administration (backend + frontend) |
 | `apps/demo/` | Customers-and-projects prototype (backend + frontend), schema `demo` |
 | `platform/` | Shared Kotlin modules: `security`, `persistence`, `testing` |
 | `build-logic/` | Gradle convention plugins |

@@ -10,8 +10,10 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Talks to the auth service that scripts/test.sh starts for the Spring tests (AUTH_SERVICE_URL),
- * the way a browser would through the account app. Email verification is done in the database
- * (the verification round trip itself is covered by the auth-service tests).
+ * the way a browser would through the account app. Sign-up is invite-only, so users are created
+ * from an invitation row written to the database, organizations and memberships are written
+ * directly, and platform roles are set in the database (the HTTP flows for all of these are
+ * covered by the auth-service tests).
  */
 object TestAuth {
     const val PASSWORD = "correct horse battery staple"
@@ -44,14 +46,61 @@ object TestAuth {
     fun cookieOf(response: HttpResponse<*>): String =
         response.headers().allValues("set-cookie").joinToString("; ") { it.substringBefore(';') }
 
-    /** Creates a user, marks the email verified, signs in; returns the session cookie. */
-    fun verifiedUser(email: String = uniqueEmail("user")): String {
-        val signUp = post("/sign-up/email", mapOf("email" to email, "password" to PASSWORD, "name" to email.substringBefore('@')))
-        check(signUp.statusCode() == 200) { "sign-up ${signUp.statusCode()}: ${signUp.body()}" }
-        TestDatabase.connect("auth_runtime").use { c ->
-            c.prepareStatement("UPDATE auth.\"user\" SET \"emailVerified\" = true WHERE email = ?").use {
-                it.setString(1, email)
+    fun get(path: String, cookie: String? = null): HttpResponse<String> {
+        val request =
+            HttpRequest.newBuilder(URI("$authServiceUrl/api/auth$path"))
+                .header("X-Real-IP", randomIp())
+                .apply { if (cookie != null) header("Cookie", cookie) }
+                .GET()
+                .build()
+        return http.send(request, HttpResponse.BodyHandlers.ofString())
+    }
+
+    private fun newId() = java.util.UUID.randomUUID().toString().replace("-", "")
+
+    private fun <T> auth(block: (java.sql.Connection) -> T): T = TestDatabase.connect("auth_runtime").use(block)
+
+    /**
+     * Creates a verified user through /invitation/sign-up, from an invitation written to the
+     * database for a throwaway organization, and returns the session cookie. The user is not a
+     * member of anything. platformRole: "superadmin" or "superviewer" makes a superuser.
+     */
+    fun verifiedUser(email: String = uniqueEmail("user"), platformRole: String? = null): String {
+        val invitationId = newId()
+        auth { c ->
+            // The invitation needs an inviter; a password-less placeholder user that cannot sign in.
+            c.createStatement().use {
+                it.executeUpdate(
+                    """INSERT INTO auth."user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+                       VALUES ('test-inviter', 'Test inviter', 'test-inviter@example.test', true, now(), now())
+                       ON CONFLICT (id) DO NOTHING""",
+                )
+            }
+            val orgId = newId()
+            c.prepareStatement("""INSERT INTO auth.organization (id, name, slug, "createdAt") VALUES (?, 'bootstrap', ?, now())""").use {
+                it.setString(1, orgId)
+                it.setString(2, "bootstrap-$orgId")
                 it.executeUpdate()
+            }
+            c.prepareStatement(
+                """INSERT INTO auth.invitation (id, "organizationId", email, role, status, "expiresAt", "createdAt", "inviterId")
+                   VALUES (?, ?, ?, 'member', 'pending', now() + interval '1 hour', now(), 'test-inviter')""",
+            ).use {
+                it.setString(1, invitationId)
+                it.setString(2, orgId)
+                it.setString(3, email.lowercase())
+                it.executeUpdate()
+            }
+        }
+        val signUp = post("/invitation/sign-up", mapOf("invitationId" to invitationId, "name" to email.substringBefore('@'), "password" to PASSWORD))
+        check(signUp.statusCode() == 200) { "invitation sign-up ${signUp.statusCode()}: ${signUp.body()}" }
+        if (platformRole != null) {
+            auth { c ->
+                c.prepareStatement("UPDATE auth.\"user\" SET \"platformRole\" = ? WHERE email = ?").use {
+                    it.setString(1, platformRole)
+                    it.setString(2, email.lowercase())
+                    check(it.executeUpdate() == 1)
+                }
             }
         }
         return signIn(email)
@@ -63,11 +112,27 @@ object TestAuth {
         return cookieOf(response)
     }
 
+    /** Creates an organization with the signed-in user (cookie) as its owner; returns its ID. */
     fun createOrganization(cookie: String, name: String): String {
-        val slug = "$name-${System.nanoTime()}"
-        val response = post("/organization/create", mapOf("name" to name, "slug" to slug), cookie)
-        check(response.statusCode() == 200) { "create organization ${response.statusCode()}: ${response.body()}" }
-        return mapper.readTree(response.body()).path("id").asString()
+        val session = get("/get-session", cookie)
+        val userId = mapper.readTree(session.body()).path("user").path("id").asString()
+        check(userId.isNotEmpty()) { "no session: ${session.body()}" }
+        val orgId = newId()
+        auth { c ->
+            c.prepareStatement("""INSERT INTO auth.organization (id, name, slug, "createdAt") VALUES (?, ?, ?, now())""").use {
+                it.setString(1, orgId)
+                it.setString(2, name)
+                it.setString(3, "$name-${System.nanoTime()}")
+                it.executeUpdate()
+            }
+            c.prepareStatement("""INSERT INTO auth.member (id, "organizationId", "userId", role, "createdAt") VALUES (?, ?, ?, 'owner', now())""").use {
+                it.setString(1, newId())
+                it.setString(2, orgId)
+                it.setString(3, userId)
+                it.executeUpdate()
+            }
+        }
+        return orgId
     }
 
     fun createRole(cookie: String, organizationId: String, role: String, permission: Map<String, List<String>>) {
@@ -75,7 +140,7 @@ object TestAuth {
         check(response.statusCode() == 200) { "create role ${response.statusCode()}: ${response.body()}" }
     }
 
-    /** Adds a membership directly (invitations arrive in P2). */
+    /** Adds a membership directly (the invitation flow is covered by the auth-service tests). */
     fun addMember(organizationId: String, email: String, role: String) {
         TestDatabase.connect("auth_runtime").use { c ->
             c.prepareStatement(

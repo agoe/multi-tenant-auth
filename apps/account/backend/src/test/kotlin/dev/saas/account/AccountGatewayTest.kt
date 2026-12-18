@@ -17,13 +17,25 @@ class AccountGatewayTest(
     private val app = AppClient(port)
 
     @Test
-    fun `sign-up, password reset and organization creation are forwarded`() {
+    fun `sign-up is gone, password reset and the invitation routes are forwarded`() {
         val email = TestAuth.uniqueEmail("account")
         val signUp = app.post("/api/auth/sign-up/email", """{"email":"$email","password":"${TestAuth.PASSWORD}","name":"A"}""")
-        assertEquals(200, signUp.statusCode(), signUp.body())
+        assertEquals(404, signUp.statusCode(), "sign-up is not forwarded")
+        assertEquals(404, app.post("/api/auth/organization/create", """{"name":"x","slug":"x"}""").statusCode())
+        TestAuth.verifiedUser(email)
         val reset = app.post("/api/auth/request-password-reset", """{"email":"$email","redirectTo":"${TestAuth.origin}/reset-password"}""")
         assertEquals(200, reset.statusCode(), reset.body())
-        assertNotEquals(404, app.get("/api/auth/verify-email?token=invalid").statusCode())
+        assertEquals(400, app.get("/api/auth/invitation/details?id=unknown").statusCode(), "forwarded, and unknown")
+        assertEquals(400, app.post("/api/auth/invitation/sign-up", """{"invitationId":"unknown","name":"x","password":"${TestAuth.PASSWORD}"}""").statusCode())
+    }
+
+    @Test
+    fun `platform routes are forwarded and checked by platform role`() {
+        val superadmin = TestAuth.verifiedUser(platformRole = "superadmin")
+        val user = TestAuth.verifiedUser()
+        assertEquals(200, app.get("/api/auth/platform/organizations", superadmin).statusCode())
+        assertEquals(403, app.get("/api/auth/platform/organizations", user).statusCode())
+        assertEquals(401, app.get("/api/auth/platform/organizations").statusCode())
     }
 
     @Test
