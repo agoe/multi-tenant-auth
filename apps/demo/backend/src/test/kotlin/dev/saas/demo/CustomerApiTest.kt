@@ -95,7 +95,7 @@ class CustomerApiTest(
             body("name" to " ") to "name",
             body("name" to "x".repeat(201)) to "name",
             body("name" to "Ok", "email" to "not-an-email") to "email",
-            body("name" to "Ok", "organizationId" to otherOrgId) to "organizationId",
+            body("name" to "Ok", "orgId" to otherOrgId) to "orgId",
         )
         for ((payload, field) in cases) {
             val response = app.post(base(), payload, owner)
@@ -157,7 +157,7 @@ class CustomerApiTest(
     fun `the database refuses malformed IDs and keeps the tenant key`() {
         TestDatabase.connect("demo_runtime").use { c ->
             assertFailsWith<SQLException> {
-                c.prepareStatement("INSERT INTO demo.customer (id, organization_id, name, created_at, version) VALUES ('xyz', 'o', 'n', now(), 0)")
+                c.prepareStatement("INSERT INTO demo.customer (id, org_id, name, created_at, version) VALUES ('xyz', 'o', 'n', now(), 0)")
                     .use { it.executeUpdate() }
             }
             val unique = c.prepareStatement(
@@ -195,7 +195,7 @@ class CustomerApiTest(
             assertFalse(CrudRepository::class.java.isAssignableFrom(repository), "${repository.simpleName} extends CrudRepository")
             assertFalse(PagingAndSortingRepository::class.java.isAssignableFrom(repository), "${repository.simpleName} extends PagingAndSortingRepository")
             val unscoped = repository.methods.filter { it.name.startsWith("find") || it.name.startsWith("count") || it.name.startsWith("exists") }
-                .filterNot { it.name.contains("OrganizationId") }
+                .filterNot { it.name.contains("OrgId") }
             assertTrue(unscoped.isEmpty(), "${repository.simpleName}: unscoped ${unscoped.map { it.name }}")
         }
     }

@@ -1,0 +1,254 @@
+package dev.saas.demo
+
+import dev.saas.platform.persistence.ObjectIds
+import dev.saas.platform.security.ApiException
+import dev.saas.platform.security.RequiresPermission
+import dev.saas.platform.security.TenantPrincipal
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EntityManager
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
+import jakarta.persistence.Id
+import jakarta.persistence.Index
+import jakarta.persistence.Table
+import jakarta.persistence.Version
+import org.hibernate.annotations.Check
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Pageable
+import org.springframework.data.repository.Repository
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+import java.time.Instant
+
+/**
+ * Projects (P4, MULTI-TENANCY.md): each belongs to one customer of the same organization. The
+ * database holds that rule too, with the composite foreign key
+ * (org_id, customer_id) -> customer (org_id, id) from db/schema-extras.sql:
+ * a project cannot point at another organization's customer, whatever the code does.
+ */
+@Entity
+@Table(
+    name = "project",
+    indexes = [
+        Index(name = "project_org_customer_name_idx", columnList = "org_id, customer_id, name"),
+        Index(name = "project_org_name_idx", columnList = "org_id, name"),
+    ],
+)
+@Check(name = "project_id_format", constraints = "id ~ '^[0-9a-f]{24}$'")
+class Project(
+    id: String,
+    orgId: String,
+    customerId: String,
+    @Column(nullable = false, length = NAME_MAX) var name: String,
+    @Column(length = DESCRIPTION_MAX) var description: String?,
+    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16) var status: ProjectStatus,
+    createdAt: Instant = Instant.now(),
+) {
+    // Fixed after creation; var with a protected setter because Hibernate writes them on load
+    // (JEP 500, see Customer).
+    @Id
+    @Column(length = 24)
+    var id: String = id
+        protected set
+
+    @Column(name = "org_id", nullable = false, updatable = false)
+    var orgId: String = orgId
+        protected set
+
+    /** A project stays with its customer: moving it would be a new project. */
+    @Column(name = "customer_id", nullable = false, updatable = false, length = 24)
+    var customerId: String = customerId
+        protected set
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    var createdAt: Instant = createdAt
+        protected set
+
+    @Version var version: Long = 0
+
+    companion object {
+        const val NAME_MAX = 200
+        const val DESCRIPTION_MAX = 2000
+    }
+}
+
+enum class ProjectStatus { ACTIVE, ARCHIVED }
+
+/** Scoped methods only (see CustomerRepository). */
+interface ProjectRepository : Repository<Project, String> {
+    fun findByIdAndOrgId(id: String, orgId: String): Project?
+
+    fun findAllByOrgIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(orgId: String, name: String, pageable: Pageable): Page<Project>
+
+    fun findAllByOrgIdAndCustomerIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(
+        orgId: String,
+        customerId: String,
+        name: String,
+        pageable: Pageable,
+    ): Page<Project>
+
+    fun countByOrgIdAndCustomerId(orgId: String, customerId: String): Long
+
+    fun delete(project: Project)
+}
+
+/** Request body for create and update. `customerId` is set on create only. */
+class ProjectInput(
+    val name: String? = null,
+    val description: String? = null,
+    val status: String? = null,
+    val customerId: String? = null,
+    val version: String? = null,
+    val orgId: String? = null,
+)
+
+@Service
+class ProjectService(
+    private val projects: ProjectRepository,
+    private val customers: CustomerRepository,
+    private val entityManager: EntityManager,
+) {
+    @Transactional(readOnly = true)
+    fun list(orgId: String, customerId: String?, query: String?, page: Int, size: Int): Page<Project> {
+        val pageable = PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, 100))
+        val q = query?.trim().orEmpty().take(100)
+        if (customerId == null) return projects.findAllByOrgIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(orgId, q, pageable)
+        // Another organization's customer does not exist here: 404, as for its URL.
+        customer(orgId, customerId) ?: throw ApiException.notFound()
+        return projects.findAllByOrgIdAndCustomerIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(orgId, customerId, q, pageable)
+    }
+
+    @Transactional(readOnly = true)
+    fun get(orgId: String, id: String): Project = find(orgId, id)
+
+    @Transactional
+    fun create(orgId: String, input: ProjectInput): Project {
+        val valid = validate(orgId, input, creating = true)
+        val project = Project(ObjectIds.new(), orgId, valid.customerId!!, valid.name, valid.description, valid.status)
+        entityManager.persist(project)
+        return project
+    }
+
+    @Transactional
+    fun update(orgId: String, id: String, input: ProjectInput): Project {
+        val project = find(orgId, id)
+        val valid = validate(orgId, input, creating = false)
+        if (input.customerId != null && input.customerId != project.customerId) throw ApiException.invalid(mapOf("customerId" to "immutable"))
+        checkVersion(project, input.version)
+        project.name = valid.name
+        project.description = valid.description
+        project.status = valid.status
+        entityManager.flush()
+        return project
+    }
+
+    @Transactional
+    fun delete(orgId: String, id: String, version: String?) {
+        val project = find(orgId, id)
+        checkVersion(project, version)
+        projects.delete(project)
+    }
+
+    @Transactional(readOnly = true)
+    fun countForCustomer(orgId: String, customerId: String): Long = projects.countByOrgIdAndCustomerId(orgId, customerId)
+
+    private fun customer(orgId: String, id: String): Customer? =
+        if (ObjectIds.isValid(id)) customers.findByIdAndOrgId(id, orgId) else null
+
+    private fun find(orgId: String, id: String): Project {
+        if (!ObjectIds.isValid(id)) throw ApiException.notFound()
+        return projects.findByIdAndOrgId(id, orgId) ?: throw ApiException.notFound()
+    }
+
+    private fun checkVersion(project: Project, version: String?) {
+        if (version?.toLongOrNull() != project.version) throw ApiException.staleVersion(project.version)
+    }
+
+    private class Valid(val name: String, val description: String?, val status: ProjectStatus, val customerId: String?)
+
+    private fun validate(orgId: String, input: ProjectInput, creating: Boolean): Valid {
+        val errors = linkedMapOf<String, String>()
+        val name = input.name?.trim().orEmpty()
+        val description = input.description?.trim()?.ifEmpty { null }
+        if (name.isEmpty()) errors["name"] = "required"
+        if (name.length > Project.NAME_MAX) errors["name"] = "too_long"
+        if (description != null && description.length > Project.DESCRIPTION_MAX) errors["description"] = "too_long"
+        val status = when (input.status) {
+            null -> ProjectStatus.ACTIVE
+            else -> ProjectStatus.entries.firstOrNull { it.name.equals(input.status, ignoreCase = true) }.also { if (it == null) errors["status"] = "invalid" }
+        } ?: ProjectStatus.ACTIVE
+        if (creating) {
+            // A customer of this organization only. Unknown, malformed and foreign look alike.
+            when {
+                input.customerId.isNullOrEmpty() -> errors["customerId"] = "required"
+                customer(orgId, input.customerId) == null -> errors["customerId"] = "not_found"
+            }
+        } else if (input.version?.toLongOrNull() == null) {
+            errors["version"] = "required"
+        }
+        if (input.orgId != null && input.orgId != orgId) errors["orgId"] = "mismatch"
+        if (errors.isNotEmpty()) throw ApiException.invalid(errors)
+        return Valid(name, description, status, input.customerId)
+    }
+}
+
+@RestController
+class ProjectController(
+    private val service: ProjectService,
+) {
+    @GetMapping("/api/organizations/{orgId}/projects")
+    @RequiresPermission(resource = "project", action = "read")
+    fun list(
+        principal: TenantPrincipal,
+        @RequestParam(required = false) customerId: String?,
+        @RequestParam(required = false) q: String?,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): Map<String, Any> {
+        val result = service.list(principal.organizationId, customerId, q, page, size)
+        return mapOf("items" to result.content.map(::json), "total" to result.totalElements)
+    }
+
+    @GetMapping("/api/organizations/{orgId}/projects/{id}")
+    @RequiresPermission(resource = "project", action = "read")
+    fun get(principal: TenantPrincipal, @PathVariable id: String) = json(service.get(principal.organizationId, id))
+
+    @PostMapping("/api/organizations/{orgId}/projects")
+    @RequiresPermission(resource = "project", action = "create")
+    @ResponseStatus(HttpStatus.CREATED)
+    fun create(principal: TenantPrincipal, @RequestBody input: ProjectInput) = json(service.create(principal.organizationId, input))
+
+    @PutMapping("/api/organizations/{orgId}/projects/{id}")
+    @RequiresPermission(resource = "project", action = "update")
+    fun update(principal: TenantPrincipal, @PathVariable id: String, @RequestBody input: ProjectInput) =
+        json(service.update(principal.organizationId, id, input))
+
+    @DeleteMapping("/api/organizations/{orgId}/projects/{id}")
+    @RequiresPermission(resource = "project", action = "delete")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun delete(principal: TenantPrincipal, @PathVariable id: String, @RequestParam(required = false) version: String?) =
+        service.delete(principal.organizationId, id, version)
+
+    private fun json(p: Project) =
+        mapOf(
+            "id" to p.id,
+            "customerId" to p.customerId,
+            "name" to p.name,
+            "description" to p.description,
+            "status" to p.status.name.lowercase(),
+            "version" to p.version.toString(),
+            "createdAt" to p.createdAt.toString(),
+        )
+}

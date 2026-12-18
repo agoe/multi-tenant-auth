@@ -279,14 +279,14 @@ export interface CustomerInput {
   version?: string;
 }
 
-export const customers = (organizationId: string) => {
-  const base = `/api/organizations/${encodeURIComponent(organizationId)}/customers`;
+export const customers = (orgId: string) => {
+  const base = `/api/organizations/${encodeURIComponent(orgId)}/customers`;
   return {
     list: (q = "", page = 0, size = 50) =>
       apiGet<{ items: Customer[]; total: number }>(`${base}?${new URLSearchParams({ q, page: String(page), size: String(size) })}`),
     get: (id: string) => apiGet<Customer>(`${base}/${encodeURIComponent(id)}`),
-    create: (input: CustomerInput) => apiPost<Customer>(base, { ...input, organizationId }),
-    update: (id: string, input: CustomerInput) => apiPut<Customer>(`${base}/${encodeURIComponent(id)}`, { ...input, organizationId }),
+    create: (input: CustomerInput) => apiPost<Customer>(base, { ...input, orgId }),
+    update: (id: string, input: CustomerInput) => apiPut<Customer>(`${base}/${encodeURIComponent(id)}`, { ...input, orgId }),
     remove: (id: string, version: string) => apiDelete(`${base}/${encodeURIComponent(id)}?version=${encodeURIComponent(version)}`),
   };
 };

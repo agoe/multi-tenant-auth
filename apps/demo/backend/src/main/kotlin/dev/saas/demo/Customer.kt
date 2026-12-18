@@ -38,14 +38,14 @@ import java.time.Instant
 @Entity
 @Table(
     name = "customer",
-    // (organization_id, id) is the target of composite foreign keys from tenant children (projects).
-    uniqueConstraints = [UniqueConstraint(name = "customer_org_id_key", columnNames = ["organization_id", "id"])],
-    indexes = [Index(name = "customer_org_name_idx", columnList = "organization_id, name")],
+    // (org_id, id) is the target of composite foreign keys from tenant children (projects).
+    uniqueConstraints = [UniqueConstraint(name = "customer_org_id_key", columnNames = ["org_id", "id"])],
+    indexes = [Index(name = "customer_org_name_idx", columnList = "org_id, name")],
 )
 @Check(name = "customer_id_format", constraints = "id ~ '^[0-9a-f]{24}$'")
 class Customer(
     id: String,
-    organizationId: String,
+    orgId: String,
     @Column(nullable = false, length = NAME_MAX) var name: String,
     @Column(length = EMAIL_MAX) var email: String?,
     createdAt: Instant = Instant.now(),
@@ -57,8 +57,8 @@ class Customer(
     var id: String = id
         protected set
 
-    @Column(name = "organization_id", nullable = false, updatable = false)
-    var organizationId: String = organizationId
+    @Column(name = "org_id", nullable = false, updatable = false)
+    var orgId: String = orgId
         protected set
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -75,11 +75,11 @@ class Customer(
 
 /** Scoped methods only: extends Repository, so unscoped findById/findAll/deleteById do not exist. */
 interface CustomerRepository : Repository<Customer, String> {
-    fun findByIdAndOrganizationId(id: String, organizationId: String): Customer?
+    fun findByIdAndOrgId(id: String, orgId: String): Customer?
 
-    fun findAllByOrganizationIdOrderByNameAscIdAsc(organizationId: String, pageable: Pageable): Page<Customer>
+    fun findAllByOrgIdOrderByNameAscIdAsc(orgId: String, pageable: Pageable): Page<Customer>
 
-    fun findAllByOrganizationIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(organizationId: String, name: String, pageable: Pageable): Page<Customer>
+    fun findAllByOrgIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(orgId: String, name: String, pageable: Pageable): Page<Customer>
 
     fun delete(customer: Customer)
 }
@@ -89,40 +89,41 @@ class CustomerInput(
     val name: String? = null,
     val email: String? = null,
     val version: String? = null,
-    val organizationId: String? = null,
+    val orgId: String? = null,
 )
 
 @Service
 class CustomerService(
     private val customers: CustomerRepository,
+    private val projects: ProjectRepository,
     private val entityManager: EntityManager,
 ) {
     @Transactional(readOnly = true)
-    fun list(organizationId: String, query: String?, page: Int, size: Int): Page<Customer> {
+    fun list(orgId: String, query: String?, page: Int, size: Int): Page<Customer> {
         val pageable = PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, 100))
         val q = query?.trim().orEmpty()
         return if (q.isEmpty()) {
-            customers.findAllByOrganizationIdOrderByNameAscIdAsc(organizationId, pageable)
+            customers.findAllByOrgIdOrderByNameAscIdAsc(orgId, pageable)
         } else {
-            customers.findAllByOrganizationIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(organizationId, q.take(NAME_MAX_QUERY), pageable)
+            customers.findAllByOrgIdAndNameContainingIgnoreCaseOrderByNameAscIdAsc(orgId, q.take(NAME_MAX_QUERY), pageable)
         }
     }
 
     @Transactional(readOnly = true)
-    fun get(organizationId: String, id: String): Customer = find(organizationId, id)
+    fun get(orgId: String, id: String): Customer = find(orgId, id)
 
     @Transactional
-    fun create(organizationId: String, input: CustomerInput): Customer {
-        val (name, email) = validate(organizationId, input, requireVersion = false)
-        val customer = Customer(ObjectIds.new(), organizationId, name, email)
+    fun create(orgId: String, input: CustomerInput): Customer {
+        val (name, email) = validate(orgId, input, requireVersion = false)
+        val customer = Customer(ObjectIds.new(), orgId, name, email)
         entityManager.persist(customer) // assigned ID: persist, not save (no select-then-merge)
         return customer
     }
 
     @Transactional
-    fun update(organizationId: String, id: String, input: CustomerInput): Customer {
-        val customer = find(organizationId, id)
-        val (name, email) = validate(organizationId, input, requireVersion = true)
+    fun update(orgId: String, id: String, input: CustomerInput): Customer {
+        val customer = find(orgId, id)
+        val (name, email) = validate(orgId, input, requireVersion = true)
         checkVersion(customer, input.version)
         customer.name = name
         customer.email = email
@@ -131,23 +132,27 @@ class CustomerService(
     }
 
     @Transactional
-    fun delete(organizationId: String, id: String, version: String?) {
-        val customer = find(organizationId, id)
+    fun delete(orgId: String, id: String, version: String?) {
+        val customer = find(orgId, id)
         checkVersion(customer, version)
+        // Projects are not deleted along with their customer (owner can change this later); the
+        // composite foreign key refuses it in the database too.
+        val count = projects.countByOrgIdAndCustomerId(orgId, id)
+        if (count > 0) throw ApiException(409, "has_projects", mapOf("projects" to count))
         customers.delete(customer)
     }
 
-    private fun find(organizationId: String, id: String): Customer {
+    private fun find(orgId: String, id: String): Customer {
         if (!ObjectIds.isValid(id)) throw ApiException.notFound()
         // Another organization's customer does not exist for this one: 404, not 403.
-        return customers.findByIdAndOrganizationId(id, organizationId) ?: throw ApiException.notFound()
+        return customers.findByIdAndOrgId(id, orgId) ?: throw ApiException.notFound()
     }
 
     private fun checkVersion(customer: Customer, version: String?) {
         if (version?.toLongOrNull() != customer.version) throw ApiException.staleVersion(customer.version)
     }
 
-    private fun validate(organizationId: String, input: CustomerInput, requireVersion: Boolean): Pair<String, String?> {
+    private fun validate(orgId: String, input: CustomerInput, requireVersion: Boolean): Pair<String, String?> {
         val errors = linkedMapOf<String, String>()
         val name = input.name?.trim().orEmpty()
         val email = input.email?.trim()?.ifEmpty { null }
@@ -156,7 +161,7 @@ class CustomerService(
         if (email != null && (email.length > Customer.EMAIL_MAX || !EMAIL.matches(email))) errors["email"] = "invalid"
         if (requireVersion && input.version?.toLongOrNull() == null) errors["version"] = "required"
         // The organization comes from the route; a body naming another one is refused.
-        if (input.organizationId != null && input.organizationId != organizationId) errors["organizationId"] = "mismatch"
+        if (input.orgId != null && input.orgId != orgId) errors["orgId"] = "mismatch"
         if (errors.isNotEmpty()) throw ApiException.invalid(errors)
         return name to email
     }
