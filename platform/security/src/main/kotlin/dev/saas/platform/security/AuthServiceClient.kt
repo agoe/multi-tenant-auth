@@ -33,7 +33,7 @@ sealed interface AuthorizationResult {
 @Component
 class AuthServiceClient(
     @Value("\${saas.auth-service.url}") authServiceUrl: String,
-    @Value("\${internal_service_token}") private val serviceToken: String,
+    @param:Value("\${internal_service_token}") private val serviceToken: String,
     private val objectMapper: ObjectMapper,
 ) {
     private val baseUri = URI.create(authServiceUrl.trimEnd('/'))
