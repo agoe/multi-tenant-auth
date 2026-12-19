@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { auth, can, platformRoleOf, type Organization, type Permission, type Session } from "@saas/api-client";
-import { OrganizationSwitcher, PlatformBadge } from "@saas/ui";
+import { Icon, OrganizationSwitcher, PlatformBadge } from "@saas/ui";
 
 export function TopBar({ session, children }: { session: Session | null; children?: ReactNode }) {
   return (
@@ -39,7 +39,7 @@ export function UserBar({ email }: { email: string }) {
           await router.invalidate();
         }}
       >
-        Sign out
+        <Icon name="signOut" /> Sign out
       </button>
     </p>
   );
@@ -64,20 +64,20 @@ export function OrganizationBar({
 
 /** Pages the user may open here; the server still authorizes every request. */
 export function OrganizationNav({ slug, permissions }: { slug: string; permissions: Permission }) {
-  const item = "rounded-field px-3 py-2 hover:bg-base-200 [&.active]:bg-primary/10 [&.active]:text-primary [&.active]:font-semibold";
+  const item = "inline-flex items-center gap-1.5 rounded-field px-3 py-2 hover:bg-base-200 [&.active]:bg-primary/10 [&.active]:text-primary [&.active]:font-semibold";
   return (
     <nav aria-label="Pages" className="flex flex-wrap gap-1 border-b border-base-300 px-4 py-1 bg-base-100">
       <Link to="/o/$slug" params={{ slug }} activeOptions={{ exact: true }} className={item}>
-        Overview
+        <Icon name="overview" /> Overview
       </Link>
       {can(permissions, "customer", "read") && (
         <Link to="/o/$slug/customers" params={{ slug }} className={item}>
-          Customers
+          <Icon name="customers" /> Customers
         </Link>
       )}
       {can(permissions, "project", "read") && (
         <Link to="/o/$slug/projects" params={{ slug }} className={item}>
-          Projects
+          <Icon name="projects" /> Projects
         </Link>
       )}
     </nav>

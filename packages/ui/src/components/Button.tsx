@@ -1,6 +1,7 @@
 // Buttons, badges, alerts and page states. Every look comes from semantic daisyUI tokens
 // (primary, error, base-*), so a new design changes the theme, not these components.
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { Icon, type IconName } from "./Icon.tsx";
 
 export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 const variantClass: Record<ButtonVariant, string> = {
@@ -26,9 +27,10 @@ export function Button({
   className = "",
   children,
   type = "button",
+  icon,
   onClick,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: "sm" | "md"; busy?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: "sm" | "md"; busy?: boolean; icon?: IconName }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!busy) return setSlow(false);
@@ -51,7 +53,10 @@ export function Button({
       {...rest}
     >
       {slow && <span className="loading loading-spinner loading-xs absolute" aria-hidden="true" />}
-      <span className={slow ? "invisible" : undefined}>{children}</span>
+      <span className={`inline-flex items-center gap-1.5 ${slow ? "invisible" : ""}`}>
+        {icon && <Icon name={icon} />}
+        {children}
+      </span>
     </button>
   );
 }
@@ -59,6 +64,7 @@ export function Button({
 export type Tone = "neutral" | "info" | "success" | "warning" | "error";
 const badgeTone: Record<Tone, string> = { neutral: "", info: "badge-info", success: "badge-success", warning: "badge-warning", error: "badge-error" };
 const alertTone: Record<Tone, string> = { neutral: "", info: "alert-info", success: "alert-success", warning: "alert-warning", error: "alert-error" };
+const alertIcon: Record<Tone, IconName> = { neutral: "info", info: "info", success: "success", warning: "warning", error: "error" };
 
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
   return <span className={`badge ${badgeTone[tone]}`}>{children}</span>;
@@ -68,6 +74,7 @@ export function Badge({ tone = "neutral", children }: { tone?: Tone; children: R
 export function Alert({ tone = "info", title, children }: { tone?: Tone; title?: string; children?: ReactNode }) {
   return (
     <div role={tone === "error" ? "alert" : undefined} className={`alert ${alertTone[tone]} items-start`}>
+      <Icon name={alertIcon[tone]} className="mt-0.5" />
       <div>
         {title && <p className="font-semibold">{title}</p>}
         {children}

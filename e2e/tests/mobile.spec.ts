@@ -1,9 +1,8 @@
 // Mobile and touch (P6, EAA/BFSG): on a phone-sized touch screen the sheets fill the screen, the
 // Base UI comboboxes, chips, tabs and menus work by tap, nothing scrolls sideways, and axe stays
 // clean. Runs in the "mobile" Playwright project (Pixel 7 profile) as owner@example.test.
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO, SEED, signIn } from "./stack.ts";
+import { ACCOUNT, axe, DEMO, SEED, signIn } from "./stack.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -13,12 +12,6 @@ const ORG = `${DEMO}/o/test-org`;
 async function noSidewaysScroll(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-}
-
-async function axe(page: Page, label: string) {
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
-  const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  expect(result.violations.map((v) => `${label}: ${v.id} ${v.nodes[0]?.target}`)).toEqual([]);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -106,4 +99,31 @@ test("phone: a project's labels are chosen and removed by tap, the nested sheet 
   await saved.getByRole("button", { name: "Close" }).tap();
   await expect(customer).toBeVisible();
   await expect(customer.getByRole("link", { name: "Phone" })).toBeVisible();
+});
+
+test("account app: members, roles and their sheets fit the phone and work by tap", async ({ page }) => {
+  for (const path of ["/o/test-org/members", "/o/test-org/roles"]) {
+    await page.goto(`${ACCOUNT}${path}`);
+    await expect(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
+    await noSidewaysScroll(page);
+  }
+  await page.getByRole("link", { name: "New role" }).tap();
+  const sheet = page.getByRole("dialog", { name: "New role" });
+  const box = await sheet.boundingBox();
+  expect(box?.width).toBeGreaterThanOrEqual((page.viewportSize()?.width ?? 0) - 1);
+  await sheet.getByRole("checkbox", { name: "customer read" }).tap();
+  await expect(sheet.getByRole("checkbox", { name: "customer read" })).toBeChecked();
+  await noSidewaysScroll(page);
+  await axe(page, "mobile new role sheet");
+  await sheet.getByRole("button", { name: "Cancel" }).tap();
+  await page.getByRole("alertdialog", { name: "Discard changes?" }).getByRole("button", { name: "Discard" }).tap();
+  await expect(sheet).toHaveCount(0);
+
+  await page.goto(`${ACCOUNT}/o/test-org/members`);
+  await page.getByRole("link", { name: "Invite member" }).tap();
+  const invite = page.getByRole("dialog", { name: "Invite member" });
+  await invite.getByRole("combobox", { name: "Role" }).tap();
+  await page.getByRole("listbox", { name: "Role" }).getByRole("option", { name: "admin", exact: true }).tap();
+  await expect(invite.getByRole("combobox", { name: "Role" })).toHaveValue("admin");
+  await axe(page, "mobile invite sheet");
 });

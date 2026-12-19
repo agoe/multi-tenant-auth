@@ -1,7 +1,17 @@
-import { expect, test } from "@playwright/test";
-import { ACCOUNT, DEMO, acceptAsNewUser, mailLink, SEED, signedInAs, signIn, signOut, uniqueEmail } from "./stack.ts";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { ACCOUNT, axe, DEMO, acceptAsNewUser, mailLink, SEED, signedInAs, signIn, signOut, uniqueEmail } from "./stack.ts";
 
 const PASSWORD = "correct horse battery staple";
+
+/** Picks an option in one of our selects (the list opens in a portal, outside the sheet). */
+async function choose(page: Page, scope: Locator, label: string, option: string) {
+  await scope.getByRole("combobox", { name: label }).click();
+  await page.getByRole("listbox", { name: label }).getByRole("option", { name: option, exact: true }).click();
+}
+
+/** The checkbox of one action in a role sheet's permission group, e.g. customer / update. */
+const permission = (sheet: Locator, resource: string, action: string) =>
+  sheet.getByRole("group", { name: new RegExp(`^${resource} permissions`) }).getByRole("checkbox", { name: `${resource} ${action}` });
 const NEW_PASSWORD = "another long passphrase";
 
 // One new tenant and its owner walk through the whole flow; each step depends on the one before.
@@ -17,11 +27,19 @@ test("sign-up is invite-only: a superadmin creates an organization and the owner
   await expect(page.getByText("Accounts are created from an invitation.")).toBeVisible();
   expect(await signIn(page, SEED.superadmin, SEED.password)).toBe(200);
   await expect(page.getByTestId("platform-role")).toHaveText("Superadmin");
-  await page.getByLabel("Name").fill(tenant);
-  await page.getByLabel("Slug").fill(slug);
-  await page.getByLabel("Owner email").fill(ownerEmail);
-  await page.getByRole("button", { name: "Create organization" }).click();
-  await expect(page.getByText("The owner invitation was sent.")).toBeVisible();
+  await page.getByRole("link", { name: "New organization" }).click();
+  await expect(page).toHaveURL(`${ACCOUNT}/organizations/new`);
+  const create = page.getByRole("dialog", { name: "New organization" });
+  await create.getByLabel("Name").fill(tenant);
+  await create.getByLabel("Slug").fill("1-not-a-slug");
+  await create.getByLabel("Owner email").fill(ownerEmail);
+  await create.getByRole("button", { name: "Create organization" }).click();
+  await expect(create.getByText("A lowercase letter first, then lowercase letters, digits and dashes.", { exact: true })).toBeVisible();
+  await create.getByLabel("Slug").fill(slug);
+  await create.getByRole("button", { name: "Create organization" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "The owner invitation was sent." })).toBeVisible();
+  await expect(page).toHaveURL(`${ACCOUNT}/`);
+  await expect(page.getByRole("list", { name: "Organizations" })).toContainText(tenant);
   await signOut(page);
 
   const link = await mailLink(ownerEmail, `Invitation to ${tenant}`);
@@ -42,9 +60,12 @@ test("the owner invites a member from the members page; the member joins and can
   expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
   await page.getByRole("button", { name: tenant, exact: true }).click();
   await expect(page).toHaveURL(`${ACCOUNT}/o/${slug}/members`);
-  await page.getByLabel("Email").fill(memberEmail);
-  await page.getByRole("button", { name: "Send invitation" }).click();
-  await expect(page.getByText("Invitation sent.")).toBeVisible();
+  await page.getByRole("link", { name: "Invite member" }).click();
+  const invite = page.getByRole("dialog", { name: "Invite member" });
+  await invite.getByLabel("Email").fill(memberEmail);
+  await invite.getByRole("button", { name: "Send invitation" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `Invitation sent to ${memberEmail}.` })).toBeVisible();
+  await expect(invite).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Pending invitations" })).toContainText(memberEmail);
 
   // The link opened while the owner is still signed in: signing out stays on the invitation and
@@ -68,8 +89,8 @@ test("the owner invites a member from the members page; the member joins and can
   await expect(page.getByText(`Only owners and admins of ${tenant} can invite or manage members.`)).toBeVisible();
   await expect(page.getByRole("cell", { name: memberEmail })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Send invitation" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Invite member" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Manage / })).toHaveCount(0);
 });
 
 test("an invitation for an existing account asks to sign in with the invited address", async ({ page }) => {
@@ -78,14 +99,21 @@ test("an invitation for an existing account asks to sign in with the invited add
   await page.getByRole("button", { name: tenant, exact: true }).click();
   // The owner manages the others, not their own membership.
   await expect(page.getByRole("cell", { name: `${ownerEmail} (you)` })).toBeVisible();
-  await expect(page.getByRole("button", { name: `Remove ${ownerEmail}` })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: `Remove ${memberEmail}` })).toBeVisible();
-  await page.getByLabel(`Role of ${memberEmail}`).selectOption("admin");
+  await expect(page.getByRole("link", { name: `Manage ${ownerEmail}` })).toHaveCount(0);
+  await page.getByRole("link", { name: `Manage ${memberEmail}` }).click();
+  const member = page.getByRole("dialog", { name: memberEmail });
+  await expect(member.getByRole("button", { name: `Remove ${memberEmail}` })).toBeVisible();
+  await axe(page, "member sheet");
+  await choose(page, member, "Role", "admin");
+  await member.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: `${memberEmail} is now admin.` })).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel(`Role of ${memberEmail}`)).toHaveValue("admin");
-  await page.getByLabel("Email").fill(SEED.owner);
-  await page.getByRole("button", { name: "Send invitation" }).click();
-  await expect(page.getByText("Invitation sent.")).toBeVisible();
+  await expect(page.getByRole("row", { name: new RegExp(memberEmail) })).toContainText("admin");
+  await page.getByRole("link", { name: "Invite member" }).click();
+  const invite = page.getByRole("dialog", { name: "Invite member" });
+  await invite.getByLabel("Email").fill(SEED.owner);
+  await invite.getByRole("button", { name: "Send invitation" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `Invitation sent to ${SEED.owner}.` })).toBeVisible();
   await signOut(page);
 
   await page.goto(await mailLink(SEED.owner, `Invitation to ${tenant}`));
@@ -105,39 +133,61 @@ test("the owner defines a custom role and assigns it; an admin sees roles read-o
   await page.getByRole("button", { name: tenant, exact: true }).click();
   await page.getByRole("link", { name: "Roles" }).click();
   await expect(page.getByRole("heading", { name: `${tenant}: roles` })).toBeVisible();
-  await page.getByLabel("Role name").fill("customer-editor");
-  const create = page.getByRole("group", { name: "Permissions of the new role" });
-  await create.getByRole("paragraph").filter({ hasText: /^customer:/ }).getByLabel("read").check();
-  await create.getByRole("paragraph").filter({ hasText: /^customer:/ }).getByLabel("update").check();
-  await page.getByRole("button", { name: "Create role" }).click();
+  await page.getByRole("link", { name: "New role" }).click();
+  const create = page.getByRole("dialog", { name: "New role" });
+  await create.getByLabel("Role name").fill("customer-editor");
+  await permission(create, "customer", "read").check();
+  await permission(create, "customer", "update").check();
+  await create.getByRole("button", { name: "Create role" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Created role customer-editor." })).toBeVisible();
   await expect(page.getByRole("row", { name: /customer-editor/ })).toContainText("customer: read, update");
 
-  await page.getByRole("button", { name: "Edit customer-editor" }).click();
-  const edit = page.getByRole("group", { name: "Permissions of customer-editor" });
-  await edit.getByRole("paragraph").filter({ hasText: /^customer:/ }).getByLabel("update").uncheck();
-  await page.getByRole("button", { name: "Save customer-editor" }).click();
+  // A second role with the same name: the error is on the field.
+  await page.getByRole("link", { name: "New role" }).click();
+  await create.getByLabel("Role name").fill("customer-editor");
+  await create.getByRole("button", { name: "Create role" }).click();
+  await expect(create.getByRole("link", { name: "Role name: A role with this name exists." })).toBeVisible();
+  await create.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("alertdialog", { name: "Discard changes?" }).getByRole("button", { name: "Discard" }).click();
+  await expect(create).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Edit customer-editor" }).click();
+  const edit = page.getByRole("dialog", { name: "Role customer-editor" });
+  await permission(edit, "customer", "update").uncheck();
+  await edit.getByRole("button", { name: "Save customer-editor" }).click();
   await expect(page.getByRole("row", { name: /customer-editor/ })).toContainText("customer: read");
   await expect(page.getByRole("alert")).toHaveCount(0);
 
   await page.getByRole("link", { name: "Members" }).click();
-  await page.getByLabel(`Role of ${SEED.owner}`).selectOption("customer-editor");
+  await page.getByRole("link", { name: `Manage ${SEED.owner}` }).click();
+  const seeded = page.getByRole("dialog", { name: SEED.owner });
+  await choose(page, seeded, "Role", "customer-editor");
+  await seeded.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: `${SEED.owner} is now customer-editor.` })).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel(`Role of ${SEED.owner}`)).toHaveValue("customer-editor");
+  await expect(page.getByRole("row", { name: new RegExp(SEED.owner) })).toContainText("customer-editor");
   await page.getByRole("link", { name: "Roles" }).click();
-  await expect(page.getByRole("row", { name: /customer-editor/ })).toContainText("in use");
-  await expect(page.getByRole("button", { name: "Delete customer-editor" })).toHaveCount(0);
+  await expect(page.getByRole("row", { name: /customer-editor/ })).toContainText("1");
+  await page.getByRole("link", { name: "Edit customer-editor" }).click();
+  await expect(edit.getByText("1 member(s) have this role, so it cannot be deleted.")).toBeVisible();
+  await expect(edit.getByRole("button", { name: "Delete customer-editor" })).toBeDisabled();
+  await edit.getByRole("button", { name: "Cancel" }).click();
   await signOut(page);
 
   // memberEmail is an admin by now: manages members, not roles, and cannot change the owner.
   expect(await signIn(page, memberEmail, PASSWORD)).toBe(200);
   await page.goto(`${ACCOUNT}/o/${slug}/roles`);
   await expect(page.getByText("Only owners can create or change roles.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Create role" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "New role" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Edit / })).toHaveCount(0);
   await page.getByRole("link", { name: "Members" }).click();
-  await expect(page.getByLabel(`Role of ${ownerEmail}`)).toHaveCount(0);
-  await expect(page.getByLabel(`Role of ${SEED.owner}`)).toHaveValue("customer-editor");
-  await expect(page.getByLabel("Role", { exact: true }).locator("option", { hasText: "owner" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: `Manage ${ownerEmail}` })).toHaveCount(0);
+  await page.getByRole("link", { name: "Invite member" }).click();
+  const invite = page.getByRole("dialog", { name: "Invite member" });
+  await invite.getByRole("combobox", { name: "Role" }).click();
+  await expect(page.getByRole("listbox", { name: "Role" }).getByRole("option", { name: "owner", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("listbox", { name: "Role" }).getByRole("option", { name: "admin", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
@@ -179,11 +229,10 @@ test("customers: a custom role sees them read-only, and can edit once the owner 
   // The owner grants customer:update to customer-editor in the account app.
   await page.goto(ACCOUNT);
   expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
-  await page.goto(`${ACCOUNT}/o/${slug}/roles`);
-  await page.getByRole("button", { name: "Edit customer-editor" }).click();
-  const edit = page.getByRole("group", { name: "Permissions of customer-editor" });
-  await edit.getByRole("paragraph").filter({ hasText: /^customer:/ }).getByLabel("update").check();
-  await page.getByRole("button", { name: "Save customer-editor" }).click();
+  await page.goto(`${ACCOUNT}/o/${slug}/roles/customer-editor`);
+  const edit = page.getByRole("dialog", { name: "Role customer-editor" });
+  await permission(edit, "customer", "update").check();
+  await edit.getByRole("button", { name: "Save customer-editor" }).click();
   await expect(page.getByRole("row", { name: /customer-editor/ })).toContainText("customer: read, update");
   await signOut(page);
 
@@ -285,10 +334,12 @@ test("invitations can be declined from the home page and from the invitation pag
   await page.goto(ACCOUNT);
   expect(await signIn(page, SEED.superadmin, SEED.password)).toBe(200);
   for (const [i, name] of declined.entries()) {
-    await page.getByLabel("Name").fill(name);
-    await page.getByLabel("Slug").fill(`${slug}-${"bc"[i]}`);
-    await page.getByLabel("Owner email").fill(ownerEmail);
-    await page.getByRole("button", { name: "Create organization" }).click();
+    await page.getByRole("link", { name: "New organization" }).click();
+    const create = page.getByRole("dialog", { name: "New organization" });
+    await create.getByLabel("Name").fill(name);
+    await create.getByLabel("Slug").fill(`${slug}-${"bc"[i]}`);
+    await create.getByLabel("Owner email").fill(ownerEmail);
+    await create.getByRole("button", { name: "Create organization" }).click();
     await expect(page.getByText(`Created ${name} (`)).toBeVisible();
   }
   await signOut(page);
@@ -303,7 +354,7 @@ test("invitations can be declined from the home page and from the invitation pag
   await page.getByRole("button", { name: "Decline" }).click();
   await expect(page.getByText(`You declined the invitation to ${declined[1]}.`)).toBeVisible();
   await page.getByRole("link", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Your invitations" })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Your invitations" })).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Organizations" })).not.toContainText(declined[0]!);
 });
 
@@ -375,5 +426,8 @@ test("a superviewer sees every organization, read-only", async ({ page }) => {
   await page.goto(`${ACCOUNT}/o/${slug}/members`);
   await expect(page.getByText("Read-only view.")).toBeVisible();
   await expect(page.getByRole("cell", { name: ownerEmail })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Send invitation" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Invite member" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Manage / })).toHaveCount(0);
+  await page.goto(`${ACCOUNT}/o/${slug}/roles`);
+  await expect(page.getByRole("link", { name: /^Edit / })).toHaveCount(0);
 });

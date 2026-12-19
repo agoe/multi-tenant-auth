@@ -23,12 +23,14 @@ import {
   TextAreaField,
   TextField,
   useToast,
+  ConflictAlert,
   FormSection,
+  useFollowLoaded,
+  useSheetForm,
   Wide,
 } from "@saas/ui";
 import { labelOptions } from "./catalogue.ts";
 import { describeError, describeFieldError, staleVersionOf } from "./errors.ts";
-import { ConflictAlert, useFollowLoaded, useLeaveGuard, useSingleFlight } from "./record-form.tsx";
 
 const STATUS_LABEL: Record<ProjectStatus, string> = { active: "Active", archived: "Archived" };
 const statusOptions = (Object.keys(STATUS_LABEL) as ProjectStatus[]).map((value) => ({ value, label: STATUS_LABEL[value] }));
@@ -109,10 +111,10 @@ export function ProjectList({
             <span className="fieldset-legend">Search projects by name</span>
             <input className="input" type="search" name="q" value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} />
           </label>
-          <Button type="submit">Search</Button>
+          <Button type="submit" icon="search">Search</Button>
         </form>
         {can(permissions, "project", "create") && (
-          <Button variant="primary" onClick={onNew}>
+          <Button variant="primary" icon="add" onClick={onNew}>
             New project
           </Button>
         )}
@@ -197,11 +199,7 @@ export function ProjectSheet({
   const toast = useToast();
   const editable = project ? can(permissions, "project", "update") : can(permissions, "project", "create");
   const deletable = project !== undefined && can(permissions, "project", "delete");
-  const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const single = useSingleFlight();
   const chooseCustomer = !project && !customer;
 
   const valuesOf = (): ProjectValues => ({
@@ -220,63 +218,51 @@ export function ProjectSheet({
     reValidateMode: "onChange",
   });
   const { isDirty, submitCount, errors } = form.formState;
-  const guard = useLeaveGuard(() => form.formState.isDirty, path);
+  const sheet = useSheetForm({
+    form,
+    path,
+    describeError: (e) => describeError(e, "project"),
+    applyFieldErrors: (e) => applyServerErrors(form, e, describeFieldError),
+    conflictOf: staleVersionOf,
+  });
   const reload = useFollowLoaded(form, project?.version, valuesOf, onReload);
 
   const save = (overwriteVersion?: string) =>
-    single(async () => {
-      // handleSubmit counts the attempt, so the error summary appears and takes the focus.
-      const valid: { values?: ProjectValues } = {};
-      await form.handleSubmit((values) => void (valid.values = values))();
-      const v = valid.values;
-      if (!v) return;
-      const input = {
-        name: v.name.trim(),
-        description: v.description.trim() || null,
-        status: v.status,
-        budget: v.budget || null,
-        labels: v.labels,
-      };
-      setBusy(true);
-      setError(null);
-      try {
+    sheet.submit(
+      async (v, overwrite) => {
+        const input = {
+          name: v.name.trim(),
+          description: v.description.trim() || null,
+          status: v.status,
+          budget: v.budget || null,
+          labels: v.labels,
+        };
         const saved = project
-          ? await api.update(project.id, { ...input, version: overwriteVersion ?? project.version })
+          ? await api.update(project.id, { ...input, version: overwrite ?? project.version })
           : await api.create({ ...input, customerId: v.customerId });
-        setConflict(null);
-        form.reset(v);
-        if (!project) guard.allow(); // creating navigates to the new record's URL
-        toast("success", "Saved.");
-        onSaved(saved, !project);
-      } catch (e) {
-        const current = staleVersionOf(e);
-        if (current) setConflict(current);
-        else {
-          applyServerErrors(form, e, describeFieldError);
-          setError(describeError(e, "project"));
-        }
-      } finally {
-        setBusy(false);
-      }
-    });
+        return () => {
+          toast("success", "Saved.");
+          onSaved(saved, !project);
+        };
+      },
+      // Creating moves to the new project's URL.
+      { leaves: !project, overwriteVersion },
+    );
 
-  const remove = () =>
-    single(async () => {
-      if (!project) return;
-      setBusy(true);
-      try {
+  const remove = async () => {
+    if (!project) return;
+    await sheet.run(
+      async () => {
         await api.remove(project.id, project.version);
-        guard.allow(); // closing after a delete must not ask
-        setConfirmDelete(false);
-        toast("success", `Deleted ${project.name}.`);
-        onDeleted();
-      } catch (e) {
-        setConfirmDelete(false);
-        setError(describeError(e, "project"));
-      } finally {
-        setBusy(false);
-      }
-    });
+        return () => {
+          toast("success", `Deleted ${project.name}.`);
+          onDeleted();
+        };
+      },
+      { leaves: true }, // closing after a delete must not ask
+    );
+    setConfirmDelete(false);
+  };
 
   return (
     <Dialog
@@ -286,12 +272,12 @@ export function ProjectSheet({
       footer={
         <>
           {deletable && (
-            <Button variant="danger" className="me-auto" onClick={() => setConfirmDelete(true)}>
+            <Button variant="danger" icon="delete" className="me-auto" onClick={() => setConfirmDelete(true)}>
               Delete project
             </Button>
           )}
           {editable && (
-            <Button variant="ghost" disabled={!isDirty}
+            <Button variant="ghost" icon="undo" disabled={!isDirty}
               onClick={() => {
                 // The button disables itself: move the focus into the form, not to the page.
                 form.reset();
@@ -303,7 +289,7 @@ export function ProjectSheet({
           )}
           <Button onClick={onClose}>{editable ? "Cancel" : "Close"}</Button>
           {editable && (
-            <Button variant="primary" busy={busy} disabled={conflict !== null || (chooseCustomer && !customerChoices?.length)} onClick={() => void save()}>
+            <Button variant="primary" busy={sheet.busy} disabled={sheet.conflict !== null || (chooseCustomer && !customerChoices?.length)} onClick={() => void save()}>
               {project ? "Save" : "Create"}
             </Button>
           )}
@@ -325,12 +311,12 @@ export function ProjectSheet({
           <Alert tone="info">Open a customer to create a project for it.</Alert>
         </div>
       )}
-      {error && (
+      {sheet.error && (
         <div className="mb-4">
-          <Alert tone="error">{error}</Alert>
+          <Alert tone="error">{sheet.error}</Alert>
         </div>
       )}
-      {conflict && <ConflictAlert thing="project" busy={busy} onOverwrite={() => void save(conflict)} onReload={() => { setConflict(null); reload(); }} />}
+      {sheet.conflict && <ConflictAlert thing="project" busy={sheet.busy} onOverwrite={() => void save(sheet.conflict!)} onReload={() => { sheet.clearConflict(); reload(); }} />}
       <FormProvider {...form}>
         <FieldIdPrefix value="project">
         <form
@@ -368,11 +354,11 @@ export function ProjectSheet({
         </FieldIdPrefix>
       </FormProvider>
       {confirmDelete && project && (
-        <ConfirmDialog title={`Delete ${project.name}?`} confirmLabel="Yes, delete" cancelLabel="Keep it" danger busy={busy} onConfirm={() => void remove()} onCancel={() => setConfirmDelete(false)}>
+        <ConfirmDialog title={`Delete ${project.name}?`} confirmLabel="Yes, delete" cancelLabel="Keep it" danger busy={sheet.busy} onConfirm={() => void remove()} onCancel={() => setConfirmDelete(false)}>
           <p>The project is deleted for everyone in {organization.name}.</p>
         </ConfirmDialog>
       )}
-      {guard.dialog}
+      {sheet.guardDialog}
     </Dialog>
   );
 }

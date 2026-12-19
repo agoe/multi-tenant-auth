@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
 const domain = process.env.PUBLIC_DOMAIN ?? "saas.localhost";
@@ -96,3 +97,13 @@ export async function signIn(page: Page, email: string, password: string): Promi
 }
 
 export const signedInAs = (page: Page, email: string) => page.getByText(`Signed in as ${email}`);
+
+/** axe finds no WCAG 2.1 A/AA violations on the page as it is now. */
+export async function axe(page: Page, label: string) {
+  // Let CSS transitions finish (a button that just got enabled fades from its disabled colors).
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(
+    result.violations.map((v) => `${label}: ${v.id} (${v.nodes.length}) ${v.nodes[0]?.target} ${v.nodes[0]?.failureSummary?.replace(/\s+/g, " ")}`),
+  ).toEqual([]);
+}

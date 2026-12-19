@@ -177,7 +177,6 @@ export interface RoleCatalog {
 export const roles = (session: Session) => {
   const platform = isSuperuser(session);
   return {
-    catalog: (organizationId: string) => apiGet<RoleCatalog>(`/api/auth/roles/catalog?organizationId=${q(organizationId)}`),
     create: (organizationId: string, role: string, permission: Permission) =>
       platform
         ? apiPost("/api/auth/platform/organization/create-role", { organizationId, role, permission })
@@ -195,51 +194,24 @@ export const roles = (session: Session) => {
 
 /** Member administration of one organization, the same shape for members and superadmins. */
 export interface OrganizationAdmin {
-  /** invitations is null when the user may see the members but not manage them (a plain member). */
-  list(organizationId: string): Promise<{ members: MemberRow[]; invitations: InvitationRow[] | null }>;
   invite(organizationId: string, email: string, role: string): Promise<unknown>;
   updateRole(organizationId: string, memberId: string, role: string): Promise<unknown>;
   remove(organizationId: string, memberId: string): Promise<unknown>;
   cancelInvitation(invitationId: string): Promise<unknown>;
 }
 
-/**
- * Members use Better Auth's organization endpoints, which check their own permissions. Pending
- * invitations are fetched only for owners and admins; any other role sees the members read-only
- * (a 403 for a custom role is treated the same way).
- */
-const memberAdmin = (session: Session): OrganizationAdmin => ({
-  async list(organizationId) {
-    const members = await apiGet<{
-      members: { id: string; userId: string; role: string; user: { email: string; name: string } }[];
-    }>(`/api/auth/organization/list-members?organizationId=${q(organizationId)}`);
-    const own = members.members.find((m) => m.userId === session.user.id)?.role ?? "";
-    const manages = own.split(",").some((r) => r === "owner" || r === "admin");
-    const invitations = manages
-      ? await apiGet<(InvitationRow & { status: string })[]>(
-          `/api/auth/organization/list-invitations?organizationId=${q(organizationId)}`,
-        ).catch((e: unknown) => {
-          if (e instanceof ApiError && e.status === 403) return null;
-          throw e;
-        })
-      : null;
-    return {
-      members: members.members.map((m) => ({ id: m.id, userId: m.userId, role: m.role, email: m.user.email, name: m.user.name })),
-      invitations: invitations && invitations.filter((i) => i.status === "pending" && new Date(i.expiresAt) > new Date()),
-    };
-  },
+/** Members use Better Auth's organization endpoints, which check their own permissions. */
+const memberAdmin: OrganizationAdmin = {
   invite: (organizationId, email, role) => apiPost("/api/auth/organization/invite-member", { organizationId, email, role }),
   updateRole: (organizationId, memberId, role) =>
     apiPost("/api/auth/organization/update-member-role", { organizationId, memberId, role }),
   remove: (organizationId, memberId) =>
     apiPost("/api/auth/organization/remove-member", { organizationId, memberIdOrEmail: memberId }),
   cancelInvitation: (invitationId) => apiPost("/api/auth/organization/cancel-invitation", { invitationId }),
-});
+};
 
 /** Superadmins are not members; they use the platform endpoints (superviewers may only list). */
 const platformAdmin: OrganizationAdmin = {
-  list: (organizationId) =>
-    apiGet<{ members: MemberRow[]; invitations: InvitationRow[] }>(`/api/auth/platform/organization/members?organizationId=${q(organizationId)}`),
   invite: (organizationId, email, role) => apiPost("/api/auth/platform/organization/invite", { organizationId, email, role }),
   updateRole: (organizationId, memberId, role) =>
     apiPost("/api/auth/platform/organization/update-member-role", { organizationId, memberId, role }),
@@ -247,7 +219,31 @@ const platformAdmin: OrganizationAdmin = {
   cancelInvitation: (invitationId) => apiPost("/api/auth/platform/organization/cancel-invitation", { invitationId }),
 };
 
-export const organizationAdmin = (session: Session): OrganizationAdmin => (isSuperuser(session) ? platformAdmin : memberAdmin(session));
+export const organizationAdmin = (session: Session): OrganizationAdmin => (isSuperuser(session) ? platformAdmin : memberAdmin);
+
+/**
+ * The members and roles pages of one organization in one read, answered from the auth service's
+ * cache: members, pending invitations (null when the caller may not see them), what the caller
+ * may change, and the role catalog. Changes go through organizationAdmin and roles.
+ */
+export interface OrganizationAdministration {
+  organization: Organization;
+  userId: string;
+  platformRole: PlatformRole;
+  /** The caller's role here; null for superusers, who are not members. */
+  role: string | null;
+  members: MemberRow[];
+  invitations: InvitationRow[] | null;
+  canInvite: boolean;
+  canCancelInvitations: boolean;
+  canUpdateMembers: boolean;
+  canRemoveMembers: boolean;
+  catalog: RoleCatalog;
+}
+
+/** 403: not a member (or an unknown code). */
+export const organizationAdministration = (code: string) =>
+  apiGet<OrganizationAdministration>(`/api/organizations/${q(code)}/administration`);
 
 /** Superadmins only: creates an organization and invites its first owner. */
 /** `code`: a letter then 3 letters or digits, or empty for a suggestion from the name. */

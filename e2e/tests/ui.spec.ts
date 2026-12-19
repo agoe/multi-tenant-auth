@@ -3,23 +3,13 @@
 // mapped to their fields and tabs, German money input, and axe on every page and sheet.
 // Runs as owner@example.test (owner of test-org) against the running stack, Vite or built. Customers
 // it creates are named "E2E …"; scripts/e2e-clean.sh removes them before the next run.
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { ACCOUNT, DEMO, SEED, signIn } from "./stack.ts";
+import { ACCOUNT, axe, DEMO, SEED, signIn } from "./stack.ts";
 
 test.describe.configure({ mode: "serial" });
 
 const run = Date.now().toString(36);
 const ORG = `${DEMO}/o/test-org`;
-
-async function axe(page: Page, label: string) {
-  // Let CSS transitions finish (a button that just got enabled fades from its disabled colors).
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
-  const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  expect(
-    result.violations.map((v) => `${label}: ${v.id} (${v.nodes.length}) ${v.nodes[0]?.target} ${v.nodes[0]?.failureSummary?.replace(/\s+/g, " ")}`),
-  ).toEqual([]);
-}
 
 const focusIsInside = (page: Page, name: string) =>
   page.evaluate((title) => {
@@ -222,9 +212,16 @@ test("axe finds no WCAG A/AA violations on the pages and sheets", async ({ page 
     ["/", "account home"],
     ["/o/test-org/members", "account members"],
     ["/o/test-org/roles", "account roles"],
+    ["/o/test-org/members/invite", "invite sheet"],
+    ["/o/test-org/roles/new", "new role sheet"],
   ] as const) {
     await page.goto(`${ACCOUNT}${path}`);
     await expect(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
     await axe(page, label);
   }
+  // The invite sheet with its error summary (a member's sheet is checked in account-flows).
+  await page.goto(`${ACCOUNT}/o/test-org/members/invite`);
+  await page.getByRole("dialog", { name: "Invite member" }).getByRole("button", { name: "Send invitation" }).click();
+  await expect(page.getByRole("group", { name: /field needs attention/ })).toBeFocused();
+  await axe(page, "invite sheet with errors");
 });
