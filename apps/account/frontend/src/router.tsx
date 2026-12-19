@@ -25,21 +25,27 @@ import {
   type Session,
   type UserInvitation,
 } from "@saas/api-client";
-import { OrganizationPicker, PlatformBadge, SignInForm } from "@saas/ui";
+import { ConfirmDialog, OrganizationPicker, PlatformBadge, SignInForm } from "@saas/ui";
 
 /**
  * Central account app (TanStack Router, code-based routes): sign-in, password recovery, the
  * invitation page (the only way to get an account), organization member and role
  * administration and, for superadmins, creating organizations. Every mail link opens this app.
- * Deliberately unstyled until the UI library is chosen (P5).
+ * Styled with the shared theme tokens (P6); the final visual design comes later.
  */
 
 const rootRoute = createRootRoute({
   component: () => (
-    <main>
-      <h1>Account</h1>
-      <Outlet />
-    </main>
+    <div className="min-h-screen bg-base-200">
+      <header className="navbar bg-primary text-primary-content shadow-sm px-4">
+        <h1 className="text-lg font-semibold">
+          <Link to="/">Account</Link>
+        </h1>
+      </header>
+      <main className="mx-auto flex max-w-4xl flex-col gap-6 p-4 sm:p-6">
+        <Outlet />
+      </main>
+    </div>
   ),
 });
 
@@ -93,10 +99,9 @@ function UserBar({ session, stay = false }: { session: Session; stay?: boolean }
   const router = useRouter();
   const navigate = useNavigate();
   return (
-    <p>
+    <p className="flex flex-wrap items-center gap-2 text-sm">
       Signed in as {session.user.email} <PlatformBadge role={platformRoleOf(session)} />{" "}
-      <button
-        type="button"
+      <button type="button" className="btn btn-sm"
         onClick={async () => {
           await auth.signOut().catch(() => undefined);
           if (!stay) await navigate({ to: "/" });
@@ -106,6 +111,33 @@ function UserBar({ session, stay = false }: { session: Session; stay?: boolean }
         Sign out
       </button>
     </p>
+  );
+}
+
+/** A destructive action: the button opens a confirmation; cancel has the focus first. */
+function ConfirmButton({ label, title, confirmLabel, onConfirm }: { label: string; title: string; confirmLabel: string; onConfirm: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="btn btn-sm btn-ghost text-error" onClick={() => setOpen(true)}>
+        {label}
+      </button>
+      {open && (
+        <ConfirmDialog
+          title={title}
+          confirmLabel={confirmLabel}
+          cancelLabel="Keep"
+          danger
+          onConfirm={() => {
+            setOpen(false);
+            onConfirm();
+          }}
+          onCancel={() => setOpen(false)}
+        >
+          <p>This cannot be undone.</p>
+        </ConfirmDialog>
+      )}
+    </>
   );
 }
 
@@ -160,17 +192,16 @@ function PendingInvitations({ pending }: { pending: UserInvitation[] }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   return (
-    <section>
-      <h2>Your invitations</h2>
-      <ul aria-label="Your invitations">
+    <section className="card bg-base-100 shadow-sm p-6 flex flex-col gap-3">
+      <h2 className="text-xl font-semibold">Your invitations</h2>
+      <ul aria-label="Your invitations" className="flex flex-col gap-2">
         {pending.map((i) => (
-          <li key={i.id}>
+          <li key={i.id} className="flex flex-wrap items-center gap-2">
             {i.organizationName} ({i.role}){" "}
             <Link to="/invite/$invitationId" params={{ invitationId: i.id }}>
               Open invitation to {i.organizationName}
             </Link>{" "}
-            <button
-              type="button"
+            <button type="button" className="btn btn-sm"
               onClick={async () => {
                 setError(null);
                 try {
@@ -186,7 +217,7 @@ function PendingInvitations({ pending }: { pending: UserInvitation[] }) {
           </li>
         ))}
       </ul>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert" className="alert alert-error">{error}</p>}
     </section>
   );
 }
@@ -200,27 +231,27 @@ function CreateOrganization() {
     return `Created ${result.organization.name} (${result.organization.code}). The owner invitation was sent.`;
   });
   return (
-    <section>
-      <h2>New organization</h2>
-      <form onSubmit={onSubmit}>
-        <label>
-          Name <input name="name" required maxLength={100} />
+    <section className="card bg-base-100 shadow-sm p-6 flex flex-col gap-3">
+      <h2 className="text-xl font-semibold">New organization</h2>
+      <form className="flex flex-col gap-3" onSubmit={onSubmit}>
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Name <input className="input w-full" name="name" required maxLength={100} />
         </label>
-        <label>
-          Slug <input name="slug" required pattern="[a-z]([a-z0-9-]*[a-z0-9])?" maxLength={63} />
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Slug <input className="input w-full" name="slug" required pattern="[a-z]([a-z0-9-]*[a-z0-9])?" maxLength={63} />
         </label>
-        <label>
+        <label className="flex flex-col gap-1 text-sm font-medium">
           Code (4 characters: a letter A-Z, then letters or digits; fixed once created; leave empty for a suggestion){" "}
-          <input name="code" pattern="[A-Za-z][A-Za-z0-9]{3}" minLength={4} maxLength={4} autoComplete="off" />
+          <input className="input w-full" name="code" pattern="[A-Za-z][A-Za-z0-9]{3}" minLength={4} maxLength={4} autoComplete="off" />
         </label>
-        <label>
-          Owner email <input name="ownerEmail" type="email" required />
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Owner email <input className="input w-full" name="ownerEmail" type="email" required />
         </label>
-        <button type="submit" disabled={busy}>
+        <button type="submit" className="btn btn-primary self-start" disabled={busy}>
           Create organization
         </button>
       </form>
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status" className="alert alert-success">{message}</p>}
     </section>
   );
 }
@@ -239,17 +270,17 @@ const forgotRoute = createRoute({
       return "If the address belongs to an account, a reset link is on its way.";
     });
     return (
-      <section>
-        <h2>Forgot password</h2>
-        <form onSubmit={onSubmit}>
-          <label>
-            Email <input name="email" type="email" required autoComplete="email" />
+      <section className="card bg-base-100 shadow-sm p-6 flex flex-col gap-3">
+        <h2 className="text-xl font-semibold">Forgot password</h2>
+        <form className="flex flex-col gap-3" onSubmit={onSubmit}>
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Email <input className="input w-full" name="email" type="email" required autoComplete="email" />
           </label>
-          <button type="submit" disabled={busy}>
+          <button type="submit" className="btn btn-primary self-start" disabled={busy}>
             Send reset link
           </button>
         </form>
-        {message && <p role="status">{message}</p>}
+        {message && <p role="status" className="alert alert-success">{message}</p>}
       </section>
     );
   },
@@ -268,19 +299,19 @@ const resetRoute = createRoute({
       await apiPost("/api/auth/reset-password", { token, newPassword: String(form.get("password")) });
       return "Password changed. All sessions were signed out; sign in again.";
     });
-    if (error || !token) return <p role="alert">This reset link is invalid or has expired.</p>;
+    if (error || !token) return <p role="alert" className="alert alert-error">This reset link is invalid or has expired.</p>;
     return (
-      <section>
-        <h2>Choose a new password</h2>
-        <form onSubmit={onSubmit}>
-          <label>
-            New password <input name="password" type="password" required minLength={8} autoComplete="new-password" />
+      <section className="card bg-base-100 shadow-sm p-6 flex flex-col gap-3">
+        <h2 className="text-xl font-semibold">Choose a new password</h2>
+        <form className="flex flex-col gap-3" onSubmit={onSubmit}>
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            New password <input className="input w-full" name="password" type="password" required minLength={8} autoComplete="new-password" />
           </label>
-          <button type="submit" disabled={busy}>
+          <button type="submit" className="btn btn-primary self-start" disabled={busy}>
             Change password
           </button>
         </form>
-        {message && <p role="status">{message}</p>}
+        {message && <p role="status" className="alert alert-success">{message}</p>}
         <p>
           <Link to="/">Sign in</Link>
         </p>
@@ -313,10 +344,10 @@ function Invitation() {
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (!details) return <p role="alert">This invitation is invalid, used or expired.</p>;
+  if (!details) return <p role="alert" className="alert alert-error">This invitation is invalid, used or expired.</p>;
   if (done) {
     return (
-      <p role="status">
+      <p role="status" className="alert alert-success">
         {done} <Link to="/">Continue</Link>
       </p>
     );
@@ -345,17 +376,17 @@ function Invitation() {
     };
     body = (
       <p>
-        <button type="button" onClick={accept}>
+        <button type="button" className="btn btn-sm" onClick={accept}>
           Accept invitation
         </button>{" "}
-        <button type="button" onClick={decline}>
+        <button type="button" className="btn btn-sm" onClick={decline}>
           Decline
         </button>
       </p>
     );
   } else if (session) {
     body = (
-      <p role="alert">
+      <p role="alert" className="alert alert-error">
         You are signed in as {session.user.email}, but this invitation is for {details.email}. Sign out to continue with the
         invited address.
       </p>
@@ -378,14 +409,14 @@ function Invitation() {
   }
 
   return (
-    <section>
-      <h2>Invitation to {details.organizationName}</h2>
+    <section className="card bg-base-100 shadow-sm p-6 flex flex-col gap-3">
+      <h2 className="text-xl font-semibold">Invitation to {details.organizationName}</h2>
       <p>
         For {details.email}, as {details.role}. Valid until {new Date(details.expiresAt).toLocaleString()}.
       </p>
       {session && <UserBar session={session} stay />}
       {body}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert" className="alert alert-error">{error}</p>}
     </section>
   );
 }
@@ -404,23 +435,23 @@ function InvitationSignUp({
     await onSignedUp();
   });
   return (
-    <form onSubmit={onSubmit}>
+    <form className="flex flex-col gap-3" onSubmit={onSubmit}>
       <p>Create your account for {email}:</p>
       {/* The email field tells password managers which username to save with the password;
           without it they store the name as the username. */}
-      <label>
-        Email <input name="email" type="email" value={email} readOnly autoComplete="username" />
+      <label className="flex flex-col gap-1 text-sm font-medium">
+        Email <input className="input w-full" name="email" type="email" value={email} readOnly autoComplete="username" />
       </label>
-      <label>
-        Name (shown to other members) <input name="name" required autoComplete="name" maxLength={100} />
+      <label className="flex flex-col gap-1 text-sm font-medium">
+        Name (shown to other members) <input className="input w-full" name="name" required autoComplete="name" maxLength={100} />
       </label>
-      <label>
-        Password <input name="password" type="password" required minLength={8} autoComplete="new-password" />
+      <label className="flex flex-col gap-1 text-sm font-medium">
+        Password <input className="input w-full" name="password" type="password" required minLength={8} autoComplete="new-password" />
       </label>
-      <button type="submit" disabled={busy}>
+      <button type="submit" className="btn btn-primary self-start" disabled={busy}>
         Create account and join
       </button>
-      {message && <p role="alert">{message}</p>}
+      {message && <p role="alert" className="alert alert-error">{message}</p>}
     </form>
   );
 }
@@ -451,16 +482,17 @@ const membersRoute = createRoute({
 /** Links between the pages of one organization. */
 function OrganizationNav({ slug }: { slug: string }) {
   return (
-    <p>
-      <Link to="/">All organizations</Link> ·{" "}
-      <Link to="/o/$slug/members" params={{ slug }}>
+    <nav aria-label="Organization pages" className="flex flex-wrap gap-1">
+      <Link to="/" className="btn btn-sm btn-ghost">
+        All organizations
+      </Link>
+      <Link to="/o/$slug/members" params={{ slug }} className="btn btn-sm btn-ghost [&.active]:bg-base-300">
         Members
-      </Link>{" "}
-      ·{" "}
-      <Link to="/o/$slug/roles" params={{ slug }}>
+      </Link>
+      <Link to="/o/$slug/roles" params={{ slug }} className="btn btn-sm btn-ghost [&.active]:bg-base-300">
         Roles
       </Link>
-    </p>
+    </nav>
   );
 }
 
@@ -481,7 +513,7 @@ function Members() {
     return "Invitation sent.";
   });
 
-  if (!organization) return <p role="alert">This organization does not exist, or you are not a member.</p>;
+  if (!organization) return <p role="alert" className="alert alert-error">This organization does not exist, or you are not a member.</p>;
   const run = (fn: () => Promise<unknown>) => async () => {
     setError(null);
     try {
@@ -496,16 +528,16 @@ function Members() {
     <>
       <UserBar session={session} />
       <OrganizationNav slug={organization.slug} />
-      <h2>{organization.name}: members</h2>
-      {superviewer && <p>Read-only view.</p>}
-      {plainMember && <p>Only owners and admins of {organization.name} can invite or manage members.</p>}
-      {error && <p role="alert">{error}</p>}
+      <h2 className="text-xl font-semibold">{organization.name}: members</h2>
+      {superviewer && <p className="alert alert-info">Read-only view.</p>}
+      {plainMember && <p className="alert alert-info">Only owners and admins of {organization.name} can invite or manage members.</p>}
+      {error && <p role="alert" className="alert alert-error">{error}</p>}
       {list && "error" in list ? (
-        <p role="alert">{list.error}</p>
+        <p role="alert" className="alert alert-error">{list.error}</p>
       ) : (
         list && (
           <>
-            <table>
+            <table className="table rounded-box bg-base-100 shadow-sm">
               <thead>
                 <tr>
                   <th>Email</th>
@@ -532,6 +564,7 @@ function Members() {
                           m.role
                         ) : (
                           <select
+                            className="select select-sm"
                             aria-label={`Role of ${m.email}`}
                             value={m.role}
                             onChange={(e) => void run(() => admin.updateRole(organization.id, m.id, e.target.value))()}
@@ -545,9 +578,12 @@ function Members() {
                       {!readOnly && (
                         <td>
                           {editable && (
-                            <button type="button" onClick={run(() => admin.remove(organization.id, m.id))}>
-                              Remove {m.email}
-                            </button>
+                            <ConfirmButton
+                              label={`Remove ${m.email}`}
+                              title={`Remove ${m.email} from ${organization.name}?`}
+                              confirmLabel="Yes, remove"
+                              onConfirm={run(() => admin.remove(organization.id, m.id))}
+                            />
                           )}
                         </td>
                       )}
@@ -558,16 +594,19 @@ function Members() {
             </table>
             {list.invitations && (
               <>
-                <h3>Pending invitations</h3>
+                <h3 className="text-lg font-semibold">Pending invitations</h3>
                 {list.invitations.length === 0 && <p>None.</p>}
-                <ul aria-label="Pending invitations">
+                <ul aria-label="Pending invitations" className="flex flex-col gap-2">
                   {list.invitations.map((i) => (
-                    <li key={i.id}>
+                    <li key={i.id} className="flex flex-wrap items-center gap-2">
                       {i.email} ({i.role}){" "}
                       {!readOnly && (
-                        <button type="button" onClick={run(() => admin.cancelInvitation(i.id))}>
-                          Cancel invitation for {i.email}
-                        </button>
+                        <ConfirmButton
+                          label={`Cancel invitation for ${i.email}`}
+                          title={`Cancel the invitation for ${i.email}?`}
+                          confirmLabel="Yes, cancel it"
+                          onConfirm={run(() => admin.cancelInvitation(i.id))}
+                        />
                       )}
                     </li>
                   ))}
@@ -578,23 +617,23 @@ function Members() {
         )
       )}
       {!readOnly && list && !("error" in list) && (
-        <form onSubmit={invite.onSubmit}>
-          <h3>Invite</h3>
-          <label>
-            Email <input name="email" type="email" required />
+        <form className="card flex flex-col gap-3 bg-base-100 p-6 shadow-sm" onSubmit={invite.onSubmit}>
+          <h3 className="text-lg font-semibold">Invite</h3>
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Email <input className="input w-full" name="email" type="email" required />
           </label>
-          <label>
+          <label className="flex flex-col gap-1 text-sm font-medium">
             Role{" "}
-            <select name="role" defaultValue="member">
+            <select className="select w-full" name="role" defaultValue="member">
               {assignable.map((r) => (
                 <option key={r}>{r}</option>
               ))}
             </select>
           </label>
-          <button type="submit" disabled={invite.busy}>
+          <button type="submit" className="btn btn-primary self-start" disabled={invite.busy}>
             Send invitation
           </button>
-          {invite.message && <p role="status">{invite.message}</p>}
+          {invite.message && <p role="status" className="alert alert-success">{invite.message}</p>}
         </form>
       )}
     </>
@@ -632,13 +671,13 @@ const describe = (permission: Permission) =>
 /** Checkboxes named "resource:action"; permissionFrom reads them back from the form. */
 function PermissionFields({ resources, value, label }: { resources: Permission; value?: Permission; label: string }) {
   return (
-    <fieldset>
-      <legend>{label}</legend>
+    <fieldset className="fieldset rounded-box border border-base-300 p-3">
+      <legend className="fieldset-legend">{label}</legend>
       {Object.entries(resources).map(([resource, actions]) => (
         <p key={resource}>
           {resourceLabel(resource)}:{" "}
           {actions.map((action) => (
-            <label key={action}>
+            <label key={action} className="me-3 inline-flex items-center gap-1">
               <input
                 type="checkbox"
                 name={`${resource}:${action}`}
@@ -668,8 +707,8 @@ function Roles() {
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const api = roles(session);
-  if (!organization) return <p role="alert">This organization does not exist, or you are not a member.</p>;
-  if (!catalog || "error" in catalog) return <p role="alert">{catalog?.error ?? "Failed."}</p>;
+  if (!organization) return <p role="alert" className="alert alert-error">This organization does not exist, or you are not a member.</p>;
+  if (!catalog || "error" in catalog) return <p role="alert" className="alert alert-error">{catalog?.error ?? "Failed."}</p>;
   const c: RoleCatalog = catalog;
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -687,10 +726,10 @@ function Roles() {
     <>
       <UserBar session={session} />
       <OrganizationNav slug={organization.slug} />
-      <h2>{organization.name}: roles</h2>
-      {!c.canManageRoles && <p>Only owners can create or change roles.</p>}
-      {error && <p role="alert">{error}</p>}
-      <table>
+      <h2 className="text-xl font-semibold">{organization.name}: roles</h2>
+      {!c.canManageRoles && <p className="alert alert-info">Only owners can create or change roles.</p>}
+      {error && <p role="alert" className="alert alert-error">{error}</p>}
+      <table className="table rounded-box bg-base-100 shadow-sm">
         <thead>
           <tr>
             <th>Role</th>
@@ -716,8 +755,8 @@ function Roles() {
                     }}
                   >
                     <PermissionFields resources={c.resources} value={r.permission} label={`Permissions of ${r.name}`} />
-                    <button type="submit">Save {r.name}</button>{" "}
-                    <button type="button" onClick={() => setEditing(null)}>
+                    <button type="submit" className="btn btn-primary self-start">Save {r.name}</button>{" "}
+                    <button type="button" className="btn btn-sm" onClick={() => setEditing(null)}>
                       Cancel
                     </button>
                   </form>
@@ -730,13 +769,16 @@ function Roles() {
                 <td>
                   {!r.builtIn && editing !== r.name && (
                     <>
-                      <button type="button" onClick={() => setEditing(r.name)}>
+                      <button type="button" className="btn btn-sm" onClick={() => setEditing(r.name)}>
                         Edit {r.name}
                       </button>{" "}
                       {r.members === 0 ? (
-                        <button type="button" onClick={() => void run(() => api.remove(organization.id, r.name))}>
-                          Delete {r.name}
-                        </button>
+                        <ConfirmButton
+                          label={`Delete ${r.name}`}
+                          title={`Delete the role ${r.name}?`}
+                          confirmLabel="Yes, delete"
+                          onConfirm={() => void run(() => api.remove(organization.id, r.name))}
+                        />
                       ) : (
                         <span>in use</span>
                       )}
@@ -765,18 +807,18 @@ function CreateRole({ session, organizationId, catalog }: { session: Session; or
   });
   if (custom >= catalog.maxRoles) return <p>This organization has the maximum of {catalog.maxRoles} custom roles.</p>;
   return (
-    <section>
-      <h3>New role</h3>
-      <form onSubmit={onSubmit}>
-        <label>
-          Role name <input name="name" required pattern="[a-z][a-z0-9-]{0,39}" maxLength={40} />
+    <section className="card bg-base-100 shadow-sm p-6 flex flex-col gap-3">
+      <h3 className="text-lg font-semibold">New role</h3>
+      <form className="flex flex-col gap-3" onSubmit={onSubmit}>
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Role name <input className="input w-full" name="name" required pattern="[a-z][a-z0-9-]{0,39}" maxLength={40} />
         </label>
         <PermissionFields resources={catalog.resources} label="Permissions of the new role" />
-        <button type="submit" disabled={busy}>
+        <button type="submit" className="btn btn-primary self-start" disabled={busy}>
           Create role
         </button>
       </form>
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status" className="alert alert-success">{message}</p>}
     </section>
   );
 }

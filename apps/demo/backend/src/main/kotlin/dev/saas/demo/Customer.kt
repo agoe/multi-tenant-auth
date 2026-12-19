@@ -4,11 +4,16 @@ import dev.saas.platform.persistence.ObjectIds
 import dev.saas.platform.security.ApiException
 import dev.saas.platform.security.RequiresPermission
 import dev.saas.platform.security.TenantPrincipal
+import jakarta.persistence.CollectionTable
 import jakarta.persistence.Column
+import jakarta.persistence.ElementCollection
+import jakarta.persistence.Embeddable
 import jakarta.persistence.Entity
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
 import jakarta.persistence.Index
+import jakarta.persistence.JoinColumn
+import jakarta.persistence.OrderColumn
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import jakarta.persistence.Version
@@ -16,6 +21,8 @@ import org.hibernate.annotations.Check
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Sort
+import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.repository.Repository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -49,8 +56,19 @@ class Customer(
     org: String,
     @Column(nullable = false, length = NAME_MAX) var name: String,
     @Column(length = EMAIL_MAX) var email: String?,
+    /** A value of catalogue.json "industries", or null. */
+    @Column(length = 32) var industry: String? = null,
     createdAt: Instant = Instant.now(),
 ) {
+    /**
+     * Contact people, in the order the user arranged them (a dynamic field array in the UI).
+     * Loaded only when one customer is read: the list does not touch this table.
+     */
+    @ElementCollection
+    @CollectionTable(name = "customer_contact", joinColumns = [JoinColumn(name = "customer_id")])
+    @OrderColumn(name = "position")
+    var contacts: MutableList<CustomerContact> = mutableListOf()
+
     // Fixed after creation, but `var` with a protected setter: Hibernate writes these fields when
     // it loads a row, and from JDK 26 on (JEP 500) a reflective write to a final field is refused.
     @Id
@@ -72,16 +90,39 @@ class Customer(
     companion object {
         const val NAME_MAX = 200
         const val EMAIL_MAX = 254
+        const val CONTACTS_MAX = 20
     }
 }
+
+@Embeddable
+class CustomerContact(
+    @Column(nullable = false, length = Customer.NAME_MAX) var name: String = "",
+    @Column(length = Customer.EMAIL_MAX) var email: String? = null,
+    @Column(length = PHONE_MAX) var phone: String? = null,
+) {
+    companion object {
+        const val PHONE_MAX = 40
+    }
+}
+
+class ContactInput(
+    val name: String? = null,
+    val email: String? = null,
+    val phone: String? = null,
+)
 
 /** Scoped methods only: extends Repository, so unscoped findById/findAll/deleteById do not exist. */
 interface CustomerRepository : Repository<Customer, String> {
     fun findByIdAndOrg(id: String, org: String): Customer?
 
-    fun findAllByOrgOrderByNameAscIdAsc(org: String, pageable: Pageable): Page<Customer>
+    /** The same row with its contacts, in one query (a join). */
+    @EntityGraph(attributePaths = ["contacts"])
+    fun findDetailedByIdAndOrg(id: String, org: String): Customer?
 
-    fun findAllByOrgAndNameContainingIgnoreCaseOrderByNameAscIdAsc(org: String, name: String, pageable: Pageable): Page<Customer>
+    /** Sorted by the Pageable's sort (CustomerService.list: an allow-listed column, then id). */
+    fun findAllByOrg(org: String, pageable: Pageable): Page<Customer>
+
+    fun findAllByOrgAndNameContainingIgnoreCase(org: String, name: String, pageable: Pageable): Page<Customer>
 
     fun delete(customer: Customer)
 }
@@ -90,6 +131,9 @@ interface CustomerRepository : Repository<Customer, String> {
 class CustomerInput(
     val name: String? = null,
     val email: String? = null,
+    val industry: String? = null,
+    /** Null on update: keep the contacts as they are. */
+    val contacts: List<ContactInput>? = null,
     val version: String? = null,
     val org: String? = null,
 )
@@ -99,36 +143,50 @@ class CustomerService(
     private val customers: CustomerRepository,
     private val projects: ProjectRepository,
     private val entityManager: EntityManager,
+    private val catalogue: Catalogue,
 ) {
+    /**
+     * One page, sorted server-side. `sort` is one of [SORTS] (anything else falls back to name),
+     * `dir` asc or desc; the id breaks ties so pages never overlap.
+     */
     @Transactional(readOnly = true)
-    fun list(org: String, query: String?, page: Int, size: Int): Page<Customer> {
-        val pageable = PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, 100))
+    fun list(org: String, query: String?, page: Int, size: Int, sort: String? = null, dir: String? = null): Page<Customer> {
+        val property = SORTS[sort] ?: "name"
+        val direction = if (dir.equals("desc", ignoreCase = true)) Sort.Direction.DESC else Sort.Direction.ASC
+        val order = Sort.by(direction, property).and(Sort.by(direction, "id"))
+        val pageable = PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, 100), order)
         val q = query?.trim().orEmpty()
         return if (q.isEmpty()) {
-            customers.findAllByOrgOrderByNameAscIdAsc(org, pageable)
+            customers.findAllByOrg(org, pageable)
         } else {
-            customers.findAllByOrgAndNameContainingIgnoreCaseOrderByNameAscIdAsc(org, q.take(NAME_MAX_QUERY), pageable)
+            customers.findAllByOrgAndNameContainingIgnoreCase(org, q.take(NAME_MAX_QUERY), pageable)
         }
     }
 
     @Transactional(readOnly = true)
-    fun get(org: String, id: String): Customer = find(org, id)
+    fun get(org: String, id: String): Customer = findDetailed(org, id)
 
     @Transactional
     fun create(org: String, input: CustomerInput): Customer {
-        val (name, email) = validate(org, input, requireVersion = false)
-        val customer = Customer(ObjectIds.new(), org, name, email)
+        val valid = validate(org, input, requireVersion = false)
+        val customer = Customer(ObjectIds.new(), org, valid.name, valid.email, valid.industry)
+        customer.contacts.addAll(valid.contacts.orEmpty())
         entityManager.persist(customer) // assigned ID: persist, not save (no select-then-merge)
         return customer
     }
 
     @Transactional
     fun update(org: String, id: String, input: CustomerInput): Customer {
-        val customer = find(org, id)
-        val (name, email) = validate(org, input, requireVersion = true)
+        val customer = findDetailed(org, id)
+        val valid = validate(org, input, requireVersion = true)
         checkVersion(customer, input.version)
-        customer.name = name
-        customer.email = email
+        customer.name = valid.name
+        customer.email = valid.email
+        customer.industry = valid.industry
+        valid.contacts?.let {
+            customer.contacts.clear()
+            customer.contacts.addAll(it)
+        }
         entityManager.flush() // the new version goes back in the response
         return customer
     }
@@ -150,27 +208,56 @@ class CustomerService(
         return customers.findByIdAndOrg(id, org) ?: throw ApiException.notFound()
     }
 
+    private fun findDetailed(org: String, id: String): Customer {
+        if (!ObjectIds.isValid(id)) throw ApiException.notFound()
+        // Another organization's customer does not exist for this one: 404, not 403.
+        return customers.findDetailedByIdAndOrg(id, org) ?: throw ApiException.notFound()
+    }
+
     private fun checkVersion(customer: Customer, version: String?) {
         if (version?.toLongOrNull() != customer.version) throw ApiException.staleVersion(customer.version)
     }
 
-    private fun validate(org: String, input: CustomerInput, requireVersion: Boolean): Pair<String, String?> {
+    private class Valid(val name: String, val email: String?, val industry: String?, val contacts: List<CustomerContact>?)
+
+    /** Field errors are keyed by the field's path in the form, e.g. contacts.2.email. */
+    private fun validate(org: String, input: CustomerInput, requireVersion: Boolean): Valid {
         val errors = linkedMapOf<String, String>()
         val name = input.name?.trim().orEmpty()
         val email = input.email?.trim()?.ifEmpty { null }
+        val industry = input.industry?.trim()?.ifEmpty { null }
         if (name.isEmpty()) errors["name"] = "required"
         if (name.length > Customer.NAME_MAX) errors["name"] = "too_long"
         if (email != null && (email.length > Customer.EMAIL_MAX || !EMAIL.matches(email))) errors["email"] = "invalid"
+        if (industry != null && industry !in catalogue.industries) errors["industry"] = "invalid"
+        val contacts = input.contacts?.let { list ->
+            if (list.size > Customer.CONTACTS_MAX) errors["contacts"] = "too_many"
+            list.take(Customer.CONTACTS_MAX).mapIndexed { i, c ->
+                val contactName = c.name?.trim().orEmpty()
+                val contactEmail = c.email?.trim()?.ifEmpty { null }
+                val phone = c.phone?.trim()?.ifEmpty { null }
+                if (contactName.isEmpty()) errors["contacts.$i.name"] = "required"
+                if (contactName.length > Customer.NAME_MAX) errors["contacts.$i.name"] = "too_long"
+                if (contactEmail != null && (contactEmail.length > Customer.EMAIL_MAX || !EMAIL.matches(contactEmail))) {
+                    errors["contacts.$i.email"] = "invalid"
+                }
+                if (phone != null && (phone.length > CustomerContact.PHONE_MAX || !PHONE.matches(phone))) errors["contacts.$i.phone"] = "invalid"
+                CustomerContact(contactName, contactEmail, phone)
+            }
+        }
         if (requireVersion && input.version?.toLongOrNull() == null) errors["version"] = "required"
         // The organization comes from the route; a body naming another one is refused.
         if (input.org != null && input.org != org) errors["org"] = "mismatch"
         if (errors.isNotEmpty()) throw ApiException.invalid(errors)
-        return name to email
+        return Valid(name, email, industry, contacts)
     }
 
     private companion object {
         val EMAIL = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+        val PHONE = Regex("^[+0-9 ()/-]{3,40}$")
         const val NAME_MAX_QUERY = 100
+        /** Sort keys the API accepts, mapped to entity properties. */
+        val SORTS = mapOf("name" to "name", "createdAt" to "createdAt", "industry" to "industry")
     }
 }
 
@@ -185,9 +272,11 @@ class CustomerController(
         @RequestParam(required = false) q: String?,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
+        @RequestParam(required = false) sort: String?,
+        @RequestParam(required = false) dir: String?,
     ): Map<String, Any> {
-        val result = service.list(principal.org, q, page, size)
-        return mapOf("items" to result.content.map(::json), "total" to result.totalElements)
+        val result = service.list(principal.org, q, page, size, sort, dir)
+        return mapOf("items" to result.content.map(::summary), "total" to result.totalElements)
     }
 
     @GetMapping("/api/organizations/{org}/customers/{id}")
@@ -210,6 +299,17 @@ class CustomerController(
     fun delete(principal: TenantPrincipal, @PathVariable id: String, @RequestParam(required = false) version: String?) =
         service.delete(principal.org, id, version)
 
+    /** List rows: no contacts, so a page costs one query. */
+    private fun summary(c: Customer) =
+        mapOf(
+            "id" to c.id,
+            "name" to c.name,
+            "email" to c.email,
+            "industry" to c.industry,
+            "version" to c.version.toString(),
+            "createdAt" to c.createdAt.toString(),
+        )
+
     private fun json(c: Customer) =
-        mapOf("id" to c.id, "name" to c.name, "email" to c.email, "version" to c.version.toString(), "createdAt" to c.createdAt.toString())
+        summary(c) + ("contacts" to c.contacts.map { mapOf("name" to it.name, "email" to it.email, "phone" to it.phone) })
 }

@@ -266,17 +266,23 @@ export function accountOrigin(): string {
 }
 
 /** Effective permissions in an organization: a UI hint, every request is authorized on its own. */
-/** `org`: the organization's code, as in every business API path. */
-export const organizationPermissions = (org: string) =>
-  apiGet<Permission>(`/api/organizations/${encodeURIComponent(org)}/permissions`);
-
 export const can = (permissions: Permission | undefined, resource: string, action: string) =>
   permissions?.[resource]?.includes(action) ?? false;
 
+export interface Contact {
+  name: string;
+  email: string | null;
+  phone: string | null;
+}
+
+/** A list row. One customer read on its own also carries its contacts. */
 export interface Customer {
   id: string;
   name: string;
   email: string | null;
+  /** A value of the demo catalogue's industries, or null. */
+  industry: string | null;
+  contacts?: Contact[];
   /** A string so JavaScript never rounds it; send it back unchanged. */
   version: string;
   createdAt: string;
@@ -285,15 +291,31 @@ export interface Customer {
 export interface CustomerInput {
   name: string;
   email: string | null;
+  industry: string | null;
+  /** Omitted: keep the contacts as they are. */
+  contacts?: Contact[];
   version?: string;
+}
+
+export type CustomerSort = "name" | "createdAt" | "industry";
+export interface ListQuery<S extends string> {
+  q?: string;
+  page?: number;
+  size?: number;
+  sort?: S;
+  dir?: "asc" | "desc";
 }
 
 /** `org`: the organization's code (e.g. ACME), as in every business API path. */
 export const customers = (org: string) => {
   const base = `/api/organizations/${encodeURIComponent(org)}/customers`;
   return {
-    list: (q = "", page = 0, size = 50) =>
-      apiGet<{ items: Customer[]; total: number }>(`${base}?${new URLSearchParams({ q, page: String(page), size: String(size) })}`),
+    list: ({ q = "", page = 0, size = 50, sort, dir }: ListQuery<CustomerSort> = {}) => {
+      const query = new URLSearchParams({ q, page: String(page), size: String(size) });
+      if (sort) query.set("sort", sort);
+      if (dir) query.set("dir", dir);
+      return apiGet<{ items: Customer[]; total: number }>(`${base}?${query}`);
+    },
     get: (id: string) => apiGet<Customer>(`${base}/${encodeURIComponent(id)}`),
     create: (input: CustomerInput) => apiPost<Customer>(base, input),
     update: (id: string, input: CustomerInput) => apiPut<Customer>(`${base}/${encodeURIComponent(id)}`, input),
@@ -309,6 +331,10 @@ export interface Project {
   name: string;
   description: string | null;
   status: ProjectStatus;
+  /** Money as a decimal string with a point ("12500.00"), or null. */
+  budget: string | null;
+  /** Only when one project is read on its own. */
+  labels?: string[];
   /** A string so JavaScript never rounds it; send it back unchanged. */
   version: string;
   createdAt: string;
@@ -318,6 +344,9 @@ export interface ProjectInput {
   name: string;
   description: string | null;
   status: ProjectStatus;
+  budget: string | null;
+  /** Omitted: keep the labels as they are. */
+  labels?: string[];
   /** Create only: a project stays with its customer. */
   customerId?: string;
   version?: string;

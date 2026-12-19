@@ -147,20 +147,20 @@ test("customers: a custom role sees them read-only, and can edit once the owner 
   await page.goto(DEMO);
   expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
   await page.goto(`${DEMO}/o/${slug}`);
-  await page.getByRole("link", { name: "Customers" }).click();
+  await page.getByRole("link", { name: "Customers", exact: true }).click();
   await expect(page.getByText("No customers yet.")).toBeVisible();
   await page.getByRole("button", { name: "New customer" }).click();
   await page.getByLabel("Email", { exact: true }).fill("not an email");
   await page.getByLabel("Name", { exact: true }).fill(customer);
   await page.getByLabel("Email", { exact: true }).evaluate((el: HTMLInputElement) => (el.type = "text"));
-  await page.getByRole("button", { name: "Create" }).click();
-  await expect(page.getByText("Not a valid email address.")).toBeVisible();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByText("Not a valid email address.", { exact: true })).toBeVisible();
   await page.getByLabel("Email", { exact: true }).fill("acme@example.test");
-  await page.getByRole("button", { name: "Create" }).click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByRole("heading", { name: customer, exact: true })).toBeVisible();
   await page.getByLabel("Name", { exact: true }).fill(`${customer} Ltd`);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await expect(page.getByRole("heading", { name: `${customer} Ltd`, exact: true })).toBeVisible();
   await signOut(page);
 
@@ -200,13 +200,13 @@ test("customers: a custom role sees them read-only, and can edit once the owner 
   await expect(second.getByLabel("Name", { exact: true })).toHaveValue(`${customer} Ltd`);
   await page.getByLabel("Name", { exact: true }).fill(`${customer} One`);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await second.getByLabel("Name", { exact: true }).fill(`${customer} Two`);
   await second.getByRole("button", { name: "Save", exact: true }).click();
   await expect(second.getByText(/Someone else changed this customer/)).toBeVisible();
   await expect(second.getByLabel("Name", { exact: true })).toHaveValue(`${customer} Two`);
   await second.getByRole("button", { name: "Save my version anyway" }).click();
-  await expect(second.getByRole("status")).toHaveText("Saved.");
+  await expect(second.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await expect(second.getByRole("heading", { name: `${customer} Two`, exact: true })).toBeVisible();
   await second.close();
 });
@@ -217,53 +217,67 @@ test("projects: created from their customer, nested links fall back level by lev
   expect(await signIn(page, ownerEmail, PASSWORD)).toBe(200);
   await page.goto(`${DEMO}/o/${slug}/customers/new`);
   await page.getByLabel("Name", { exact: true }).fill(customer);
-  await page.getByRole("button", { name: "Create" }).click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByRole("heading", { name: customer, exact: true })).toBeVisible();
   const customerId = /\/customers\/([0-9a-f]{24})$/.exec(page.url())![1]!;
 
-  // The customer page lists its projects; a new project starts from there.
-  await expect(page.getByRole("heading", { name: `Projects of ${customer}` })).toBeVisible();
+  // The customer's Projects tab lists its projects; a new project starts from there.
+  await page.getByRole("tab", { name: "Projects" }).click();
+  await expect(page.getByRole("dialog", { name: customer }).getByRole("region", { name: "Projects" })).toBeVisible();
   await expect(page.getByText("No projects yet.")).toBeVisible();
   await page.getByRole("button", { name: "New project" }).click();
-  await expect(page.getByText(`Customer: ${customer}`)).toBeVisible();
-  await page.getByRole("button", { name: "Create" }).click(); // name missing: the browser refuses
-  await page.getByLabel("Name", { exact: true }).fill("Launch");
-  await page.getByLabel("Description").fill("First phase");
-  await page.getByRole("button", { name: "Create" }).click();
-  await expect(page.getByRole("heading", { name: "Launch" })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/customers/${customerId}/projects/new$`));
+  const newProject = page.getByRole("dialog", { name: "New project" });
+  await expect(newProject.getByText(`Customer: ${customer}`)).toBeVisible();
+  await newProject.getByRole("button", { name: "Create", exact: true }).click(); // name missing
+  await expect(newProject.getByLabel("Name", { exact: true })).toHaveAttribute("aria-invalid", "true");
+  // The error summary takes the focus; its link leads to the field.
+  await expect(newProject.getByRole("group", { name: "1 field needs attention" })).toBeFocused();
+  await newProject.getByRole("link", { name: "Name: Required." }).click();
+  await expect(newProject.getByLabel("Name", { exact: true })).toBeFocused();
+  await newProject.getByLabel("Name", { exact: true }).fill("Launch");
+  await newProject.getByLabel("Description").fill("First phase");
+  await newProject.getByRole("button", { name: "Create", exact: true }).click();
+  const launch = page.getByRole("dialog", { name: "Launch" });
+  await expect(launch.getByRole("heading", { name: "Launch" })).toBeVisible();
   const projectId = new RegExp(`/customers/${customerId}/projects/([0-9a-f]{24})$`).exec(page.url())![1]!;
-  await page.getByLabel("Status").selectOption("archived");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await launch.getByRole("combobox", { name: "Status" }).click();
+  // Option lists open in a portal outside the sheet, tied to the combobox by aria-controls.
+  await page.getByRole("listbox", { name: "Status" }).getByRole("option", { name: "Archived" }).click();
+  await launch.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
 
   // Back on the customer: the project is listed; the customer cannot be deleted while it has one.
-  await page.getByRole("link", { name: customer }).click();
+  await launch.getByRole("link", { name: customer }).click();
+  await expect(page.getByRole("dialog", { name: "Launch" })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Projects" }).click();
   await expect(page.getByRole("table", { name: `Projects of ${customer}` }).getByRole("row", { name: /Launch/ })).toContainText("Archived");
   await page.getByRole("button", { name: "Delete customer" }).click();
   await page.getByRole("button", { name: "Yes, delete" }).click();
-  await expect(page.getByRole("alert")).toHaveText("This customer still has 1 project(s). Delete them first.");
+  await expect(page.getByRole("alert").filter({ hasText: "This customer still has 1 project(s). Delete them first." })).toBeVisible();
 
   // Nested deep links are checked level by level and fall back to the nearest valid page.
   await page.goto(`${DEMO}/o/${slug}/customers/${customerId}/projects/${"0".repeat(24)}`);
   await expect(page).toHaveURL(new RegExp(`/o/${slug}/customers/${customerId}\\?notice=project_not_found$`));
-  await expect(page.getByRole("status")).toContainText("That project does not exist here");
+  await expect(page.getByRole("status").filter({ hasText: "That project does not exist here" })).toBeVisible();
   await page.goto(`${DEMO}/o/${slug}/customers/${"f".repeat(24)}/projects/${projectId}`);
   await expect(page).toHaveURL(new RegExp(`/o/${slug}/customers\\?notice=customer_not_found$`));
-  await expect(page.getByRole("status")).toContainText("That customer does not exist here");
+  await expect(page.getByRole("status").filter({ hasText: "That customer does not exist here" })).toBeVisible();
   // The same project under another organization's slug does not exist there.
   await page.goto(`${DEMO}/o/test-org/projects/${projectId}`);
-  await expect(page.getByRole("alert").first()).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText("This organization does not exist, or you are not a member.");
 
   // The projects page finds it by name; the flat link opens it with its customer.
   await page.goto(`${DEMO}/o/${slug}/projects`);
   await page.getByLabel("Search projects by name").fill("laun");
   await page.getByRole("button", { name: "Search" }).click();
   await page.getByRole("link", { name: "Launch" }).click();
-  await expect(page).toHaveURL(new RegExp(`/o/${slug}/projects/${projectId}$`));
-  await expect(page.getByText(`Customer: ${customer}`)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/o/${slug}/projects/${projectId}\\?q=laun$`));
+  await expect(page.getByRole("dialog", { name: "Launch" }).getByText(`Customer: ${customer}`)).toBeVisible();
   await page.getByRole("button", { name: "Delete project" }).click();
   await page.getByRole("button", { name: "Yes, delete" }).click();
-  await expect(page.getByRole("heading", { name: customer, exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/o/${slug}/projects(\\?.*)?$`));
+  await expect(page.getByText(/^No project/)).toBeVisible();
 });
 
 test("invitations can be declined from the home page and from the invitation page", async ({ page }) => {

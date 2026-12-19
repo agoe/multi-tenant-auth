@@ -33,14 +33,14 @@ The r1 rule "do not trust browser-supplied forwarding headers" left Better Auth 
 Spring Security's SPA CSRF support (`csrf { it.spa() }`, Spring Security 7; the 7.2 Kotlin DSL has no `spa()`) protects all state-changing requests, including forwarded auth routes such as sign-in. `GET /api/csrf` makes Spring issue the `XSRF-TOKEN` cookie (host-only, per app); the SPA echoes the cookie value in `X-XSRF-TOKEN` (`packages/api-client`). No blanket exemptions. Better Auth's own origin check stays enabled as a second layer.
 
 ## Request lifecycle (business endpoints)
-1. Route `/api/organizations/{org}/...` declares the required permission, for example `customer:update`.
-2. `TenantAuthorizationInterceptor` (handlers declare `@RequiresPermission(resource, action)`; a handler without it is refused) calls `POST /internal/authorize` with the forwarded cookie, the service token, `orgId` and the permission. Spring MVC, blocking `RestClient`, no caching of positive or negative results.
+1. Route `/api/organizations/{org}/...` names the organization by its code (`ACME`, see [Multi-tenancy](MULTI-TENANCY.md)) and declares the required permission, for example `customer:update`. A malformed code is 404 before any call.
+2. `TenantAuthorizationInterceptor` (handlers declare `@RequiresPermission(resource, action)`; a handler without it is refused) calls `POST /internal/authorize` with the forwarded cookie, the service token, `organizationCode` and the permission. Spring MVC, blocking `HttpClient`; Spring caches nothing. The auth service answers from its own cache, which database notifications keep exact ([AUTH-SERVICE](AUTH-SERVICE.md#authorization-cache)).
 3. Map the result: no session → 401; `not_member` or `missing_permission` → 403; timeout, connection failure or 5xx → 503; malformed response → 503 and alert. Fail closed in every unhandled case.
-4. On success, build a request-scoped `TenantPrincipal(userId, organizationId, permissions)` where `organizationId` comes from the route that was authorized, never from the body or the session's active organization.
+4. On success, check that the answer names the requested code, then build a request-scoped `TenantPrincipal(userId, organizationId, org)`: the organization from the route that was authorized, never from the body or the session's active organization. `org` (the code) is the tenant key of every business query.
 5. Services and repositories enforce resource ownership; a resource from another tenant is 404 (see [Multi-tenancy](MULTI-TENANCY.md)).
 
 ```kotlin
-data class TenantPrincipal(val userId: String, val organizationId: String)
+data class TenantPrincipal(val userId: String, val organizationId: String, val org: String)
 ```
 Do not propagate the security context to async tasks without explicit design. No independent Spring login session.
 
@@ -48,7 +48,8 @@ Do not propagate the security context to async tasks without explicit design. No
 | Situation | Status |
 |---|---|
 | No or expired session | 401; the SPA redirects to sign-in with a same-origin return path |
-| Authenticated, not a member of `orgId` | 403 |
+| Authenticated, not a member of the organization, or an unknown code | 403 |
+| Malformed organization code in the path | 404 |
 | Member without the permission | 403 |
 | Resource missing or owned by another organization | 404 (nested client routes fall back to the valid ancestor prefix) |
 | Stale `version` on update or delete | 409, edits preserved on the client |
@@ -57,7 +58,7 @@ Do not propagate the security context to async tasks without explicit design. No
 The SPA renders themed 403, 404 and 503 states. Spring serves `index.html` for client routes under `/o/**` and other non-API paths.
 
 ## Performance
-Each protected request costs one internal HTTP call plus Better Auth's database queries. Measure p50/p95 in P1 and record it. Caching is deferred; if ever added it must have a short bound and documented revocation semantics.
+Each protected request costs one internal HTTP call. The auth service answers it from its cache without reading a table (one `SELECT 1` barrier), in 1 to 2 ms locally; revocation stays immediate because Postgres triggers evict changed entries before the next request is answered. Measurements in [PROJECT-STATUS](../PROJECT-STATUS.md) (P4 part 2a); `AuthorizationLatencyTest` guards the p95.
 
 ## Tests
 Login/logout through the gateway, cookie forwarding with multiple `Set-Cookie`, CSRF missing or wrong, disallowed auth routes, `/internal/*` unreachable from outside, spoofed `X-Forwarded-For` and `X-Real-IP`, untrusted Origin, expired session, membership and role revocation on the next request, two tabs in different organizations, auth outage, forged `orgId`. JWT is deferred.

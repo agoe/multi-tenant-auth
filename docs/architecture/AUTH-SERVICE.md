@@ -66,14 +66,14 @@ One call per protected business request, replacing separate get-session, members
 POST /internal/authorize
 Authorization: Bearer <service token>
 Cookie: <session cookie forwarded unchanged>
-{ "organizationId": "org_...", "permissions": { "customer": ["update"] } }
+{ "organizationCode": "ACME", "permissions": { "customer": ["update"] } }   // or "organizationId" instead of the code
 
-200 { "allowed": true,  "userId": "...", "organizationId": "...", "sessionExpiresAt": "..." }
+200 { "allowed": true,  "userId": "...", "organizationId": "...", "organizationCode": "ACME", "sessionExpiresAt": "..." }
 200 { "allowed": false, "reason": "not_member" | "missing_permission", "userId": "..." }
 401 { "reason": "no_session" }
 400 malformed request or unknown resource/action
 ```
-Implementation (P4 part 2a): the authorization context below. Better Auth validates the session cookie (`auth.api.getSession` with `disableRefresh`, on a cache miss only); membership and roles come from our own queries; permissions are evaluated in process with Better Auth's access-control objects and its rules (1.7.30: `plugins/organization/has-permission.mjs`, `permission.mjs`, `roles.mjs`): a custom role adds to a built-in role of the same name, and a member's comma-separated role list is allowed when one role covers the whole request. `test/context.test.ts` compares every role, resource and action with Better Auth's `has-permission` (200 checks). Non-members get `not_member`, never 401. The endpoint never changes the session or the active organization. Unknown resources or actions are rejected, not treated as false.
+Implementation (P4 part 2a): the authorization context below. Better Auth validates the session cookie (`auth.api.getSession` with `disableRefresh`, on a cache miss only); membership and roles come from our own queries; permissions are evaluated in process with Better Auth's access-control objects and its rules (1.7.30: `plugins/organization/has-permission.mjs`, `permission.mjs`, `roles.mjs`): a custom role adds to a built-in role of the same name, and a member's comma-separated role list is allowed when one role covers the whole request. `test/context.test.ts` compares every role, resource and action with Better Auth's `has-permission` (200 checks). Non-members get `not_member`, never 401; so does an unknown code. Codes are resolved through the cache (`codes`, cleared on any organization change). Exactly one of `organizationId` and `organizationCode` must be given (400 otherwise); the Spring apps send the code from their API paths. The endpoint never changes the session or the active organization. Unknown resources or actions are rejected, not treated as false.
 
 ## Internal effective-permissions endpoint
 Navigation and record actions need to know what to show (see [FRONTEND](FRONTEND.md)); Spring exposes the result to the SPA as `GET /api/organizations/{org}/permissions`.
@@ -82,7 +82,7 @@ Navigation and record actions need to know what to show (see [FRONTEND](FRONTEND
 POST /internal/permissions
 Authorization: Bearer <service token>
 Cookie: <session cookie>
-{ "organizationId": "org_..." }
+{ "organizationCode": "ACME" }   // or "organizationId"
 
 200 { "userId": "...", "organizationId": "...", "permissions": { "customer": ["read", "update"], "project": ["read"] } }
 ```
@@ -97,8 +97,8 @@ POST /internal/context
 
 200 { "user": { "id", "email", "name", "platformRole" },
       "session": { "expiresAt", "refreshDue" },
-      "organizations": [ { "id", "slug", "name", "role"? } ],          // all of them for superusers
-      "organization"?: { "id", "slug", "name", "role" | "platformRole", "permissions" }
+      "organizations": [ { "id", "slug", "code", "name", "role"? } ],  // all of them for superusers
+      "organization"?: { "id", "slug", "code", "name", "role" | "platformRole", "permissions" }
                      | { "id" | "slug", "reason": "not_member" } }
 401 { "reason": "no_session" }
 ```
@@ -107,8 +107,8 @@ POST /internal/context
 ## Authorization cache
 `src/cache.ts`, `src/context.ts`; design and measurements in the Claude Doc "Fewer auth calls and SQL per page" and PROJECT-STATUS (P4 part 2a). Owner decision 2026-12-18: changes clear the cache through database notifications, so revocation stays immediate.
 
-- **What is cached:** sessions (key: the signed cookie value; Better Auth validates it on a miss), each user's memberships, organizations, each organization's custom roles, and each email's open invitations (for `GET /api/me?invitations=true`, the account home page; index `invitation_email_idx`). Stored in `lru-cache` (no dependencies): least-recently-used order, at most 10,000 entries and 100,000 rows per kind (a list counts by its length), and a 5-minute backstop lifetime; session expiry is checked on every hit. Reverse indexes (session ID and user ID to cookies, organization to users) let a change evict without scanning.
-- **Invalidation:** triggers on `session`, `user`, `member`, `organization` and `organizationRole` (`db/auth-notify.sql`) send `NOTIFY auth_cache` with the changed IDs on every insert, update, delete and truncate. The service listens on a dedicated connection and evicts only the affected entries: a custom-role edit clears that organization's roles, a membership change that user's memberships, a sign-out that session. Payloads carry IDs only, never session tokens, because any database role can `LISTEN`.
+- **What is cached:** sessions (key: the signed cookie value; Better Auth validates it on a miss), each user's memberships, organizations, each organization's custom roles, organization codes (code → ID, for the API paths), and each email's open invitations (for `GET /api/me?invitations=true`, the account home page; index `invitation_email_idx`). Stored in `lru-cache` (no dependencies): least-recently-used order, at most 10,000 entries and 100,000 rows per kind (a list counts by its length), and a 5-minute backstop lifetime; session expiry is checked on every hit. Reverse indexes (session ID and user ID to cookies, organization to users) let a change evict without scanning.
+- **Invalidation:** triggers on `session`, `user`, `member`, `organization`, `organizationRole` and `invitation` (`db/auth-notify.sql`) send `NOTIFY auth_cache` with the changed IDs on every insert, update, delete and truncate. The service listens on a dedicated connection and evicts only the affected entries: a custom-role edit clears that organization's roles, a membership change that user's memberships, a sign-out that session. Payloads carry IDs only, never session tokens, because any database role can `LISTEN`.
 - **Barrier:** a notification reaches the listener a moment after its commit. Every request therefore first runs `SELECT 1` on the listening connection; Postgres delivers pending notifications before that answer, so a change committed before the request is always applied. Concurrent requests share one round trip. It reads no table. If it does not answer within 2 seconds, the cache is disabled, the connection is dropped and the listener reconnects; the request goes on without the cache.
 - **A load that races a change** is not stored, so a stale value cannot be put back after its eviction. Each kind keeps an epoch and each key a version; a load is stored only if neither moved while it ran. Session loads are dropped on any session change, because the cookie of a session being loaded is not indexed yet. A change to one key does not hold back loads of others.
 - **Listener lost:** the cache is emptied and disabled, `/health/ready` answers 503, requests are answered from the database, and the listener reconnects every second. After reconnecting the cache starts empty.

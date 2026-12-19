@@ -19,6 +19,7 @@ const pages = [
   `${DEMO}/o/second-org/customers`,
   `${DEMO}/o/test-org/projects`,
   `${DEMO}/o/second-org/projects`,
+  `${DEMO}/o/test-org/customers/new`,
   `${DEMO}/o/test-org/projects/new`,
 ];
 

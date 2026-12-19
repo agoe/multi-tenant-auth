@@ -80,6 +80,68 @@ class CustomerApiTest(
     }
 
     @Test
+    fun `contacts keep their order, industry is checked against the catalogue`() {
+        val response = app.post(
+            base(),
+            body(
+                "name" to "Contacts KG",
+                "industry" to "logistics",
+                "contacts" to listOf(mapOf("name" to "Erika", "email" to "erika@example.test"), mapOf("name" to "Max", "phone" to "+49 30 123456")),
+            ),
+            owner,
+        )
+        assertEquals(201, response.statusCode(), response.body())
+        val created = json(response.body())
+        val id = created.path("id").asString()
+        assertEquals("logistics", created.path("industry").asString())
+        assertEquals(listOf("Erika", "Max"), created.path("contacts").toList().map { it.path("name").asString() })
+
+        // Reordered and one removed; a missing "contacts" on update keeps them as they are.
+        val reordered = app.put(
+            "${base()}/$id",
+            body("name" to "Contacts KG", "industry" to "logistics", "contacts" to listOf(mapOf("name" to "Max")), "version" to "0"),
+            owner,
+        )
+        assertEquals(200, reordered.statusCode(), reordered.body())
+        val kept = app.put("${base()}/$id", body("name" to "Contacts AG", "version" to "1"), owner)
+        assertEquals(200, kept.statusCode(), kept.body())
+        assertEquals(listOf("Max"), json(kept.body()).path("contacts").toList().map { it.path("name").asString() })
+        assertTrue(json(kept.body()).path("industry").isNull)
+
+        // Errors are keyed by the field's path, so the form can mark the exact row.
+        val invalid = app.post(
+            base(),
+            body(
+                "name" to "Bad contacts",
+                "industry" to "astrology",
+                "contacts" to listOf(mapOf("name" to "Ok"), mapOf("name" to "", "email" to "nope", "phone" to "call me")),
+            ),
+            owner,
+        )
+        assertEquals(422, invalid.statusCode(), invalid.body())
+        val errors = json(invalid.body()).path("errors")
+        assertEquals("invalid", errors.path("industry").asString())
+        assertEquals("required", errors.path("contacts.1.name").asString())
+        assertEquals("invalid", errors.path("contacts.1.email").asString())
+        assertEquals("invalid", errors.path("contacts.1.phone").asString())
+        assertTrue(errors.path("contacts.0.name").isMissingNode)
+    }
+
+    @Test
+    fun `the list is sorted and paged on the server`() {
+        val org = TestAuth.createOrganization(owner, "sorting")
+        listOf("Charlie", "Alpha", "Bravo", "Delta", "Echo").forEach { create(it, org = org) }
+        fun names(query: String) = json(app.get("${base(org)}?$query", owner).body()).path("items").toList().map { it.path("name").asString() }
+        assertEquals(listOf("Alpha", "Bravo", "Charlie", "Delta", "Echo"), names("sort=name&dir=asc"))
+        assertEquals(listOf("Echo", "Delta", "Charlie", "Bravo", "Alpha"), names("sort=name&dir=desc"))
+        assertEquals(listOf("Charlie", "Alpha"), names("sort=createdAt&size=2&page=0"))
+        assertEquals(listOf("Bravo", "Delta"), names("sort=createdAt&size=2&page=1"))
+        // An unknown sort key is not passed to the query: it falls back to the name.
+        assertEquals(listOf("Alpha", "Bravo", "Charlie", "Delta", "Echo"), names("sort=email;drop&dir=asc"))
+        assertEquals(5, json(app.get("${base(org)}?size=2", owner).body()).path("total").asInt())
+    }
+
+    @Test
     fun `a stale version is 409 with the current version`() {
         val id = create("Beta").path("id").asString()
         assertEquals(200, app.put("${base()}/$id", body("name" to "Beta 1", "version" to "0"), owner).statusCode())

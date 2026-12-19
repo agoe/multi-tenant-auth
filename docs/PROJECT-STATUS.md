@@ -1,5 +1,21 @@
 # Project status
 
+## Where things stand (2026-12-19)
+
+P0 to P4 are merged on `main` (PRs 1 to 10). P5, the UI library evaluation, is done: the owner chose Base UI behind our React wrappers, with daisyUI and React Hook Form + Zod, after first choosing Preline ([P5-UI-EVALUATION](P5-UI-EVALUATION.md)). P6, the designed components and the demo screens built on them, is in review ([below](#p6-designed-components--in-review)).
+
+What is built, in one place:
+- **Apps:** account app (sign-in, invitations, recovery, organizations, members, roles) and demo app (customers, projects), each a Spring Boot app serving its React SPA, behind nginx on `<app>.saas.localhost:8443`, sharing one Better Auth session cookie.
+- **Authorization:** every business request is one call to the auth service's `/internal/authorize`, answered from a cache that Postgres `LISTEN/NOTIFY` triggers keep exact (sign-out and role changes apply on the next request). SPAs start each page from one `GET /api/me`. See [AUTH-SERVICE](architecture/AUTH-SERVICE.md#authorization-cache).
+- **Tenant key:** the organization's immutable 4-character code (`ACME`; a letter first, then letters or digits) is the `org` column of business tables and names the organization in API paths (`/api/organizations/ACME/...`). Client URLs use the slug (`/o/acme/...`). See [MULTI-TENANCY](architecture/MULTI-TENANCY.md).
+- **Dev environment:** `scripts/dev-start.sh` (`--restart`, port checks, `dev.env` for ports, `DEV_LOG_SQL`/`DEV_LOG_AUTH`, `DEV_FRONTEND=built`, `DEV_EXTERNAL` for IntelliJ), `scripts/dev-stop.sh`, `scripts/test.sh`, `scripts/e2e.sh`. See [GETTING-STARTED](GETTING-STARTED.md).
+- **UI:** `packages/ui` holds the components (Base UI behind our React wrappers, daisyUI styling from theme tokens only, form helpers for React Hook Form + Zod); the demo app's `/catalogue` (dev build only) shows all of them. See [FRONTEND](architecture/FRONTEND.md#component-layer-p6).
+- **Tests:** auth service 92, Spring 72 (run with JDK 26's final-field deny and a German locale), Playwright 21 (including every page as every seeded role, keyboard and dirty-navigation checks, axe on every page and sheet, and a phone-sized touch run), against Vite and against the built frontend with the strict CSP.
+
+Open follow-ups are listed at the [end of this file](#open-follow-ups).
+
+## History
+
 2026-12-17 — r1 documentation baseline proposed (drafted in a ChatGPT session).
 
 2026-12-17 — r2 review and revision. Better Auth claims checked against the main-branch source and docs (latest npm release 1.7.30); see [REVIEW-CHANGES](REVIEW-CHANGES.md). P1 became a walking skeleton through Spring to Better Auth.
@@ -14,7 +30,7 @@
 
 2026-12-17 — Owner decision: no Flyway for the start. Hibernate maintains the business schema (`ddl-auto=update`) in an explicit step with the app migration role; the runtime validates.
 
-## P0 Foundation — implemented, awaiting owner acceptance (2026-12-17)
+## P0 Foundation — merged (PR 1, 2026-12-17)
 
 **Delivered:** `db/setup.sql` + `scripts/db-setup.sh` (idempotent; roles, database, schemas `auth`/`app`, grants, default privileges; PostgreSQL ≥ 16 check), `scripts/db-migrate.sh` (Better Auth CLI as `auth_migrator`; Hibernate schema-update as `app_migrator`), Better Auth service on `node:http` with `/health/live`, `/health/ready` and a service-token guard on `/internal/*`, Spring Boot skeleton (fail-closed security, SPA CSRF, actuator liveness/readiness, auth-service health component), React/Vite placeholder, nginx TLS template, `scripts/dev-start.sh`, `scripts/build.sh`, `scripts/test.sh`.
 
@@ -37,7 +53,7 @@
 
 2026-12-17 — P0 merged (PR 1).
 
-## Multi-app layout (2026-12-17, before P1)
+## Multi-app layout — merged (PR 2, 2026-12-17, before P1)
 
 **Owner decisions:** the apps share one login session through a shared cookie; each app has its own sign-in dialog; a central application handles sign-up, recovery and similar account functions. Repository layout: monorepo with a Gradle multi-project build (approved). See [MULTI-APP](architecture/MULTI-APP.md).
 
@@ -49,7 +65,7 @@
 
 For each milestone record: commit, test commands and results, manual acceptance, measured latency where relevant, decisions, deviations, risks and next step.
 
-## P1 Walking skeleton — implemented, awaiting owner acceptance (2026-12-17)
+## P1 Walking skeleton — merged (PR 2, 2026-12-17)
 
 **Delivered**
 - Auth service: email/password with required verification and password reset, mail through the dev mail sink (Mailpit HTTP send API, `MAIL_SINK_URL`; a failing sink fails the request). Session cookie for the parent domain (`crossSubDomainCookies`, `AUTH_COOKIE_DOMAIN`), `revokeSessionsOnPasswordReset`. `POST /internal/authorize` and `POST /internal/permissions` (service token; cookie only; organization from the request; unknown resource/action → 400; non-member → `not_member`, never 401). `src/seed.ts` + `scripts/dev-seed.sh`: verified `owner@example.test` owning `test-org`.
@@ -111,7 +127,7 @@ Better Auth 1.7.30 behaviour relied on, read in `plugins/organization/routes/cru
 
 **Next:** owner review, then P3 (security hardening).
 
-## P3 Security hardening — implemented, awaiting owner review (2026-12-18)
+## P3 Security hardening — merged (PR 8, 2026-12-18)
 
 Already in place from P1: SPA CSRF on every write including the auth gateway, Better Auth's Origin check, the trusted client IP (nginx, then X-Real-IP from Spring), gateway timeouts and body bound, nginx without access logs. P3 closes the rest. APIs used were checked in the pinned sources: Spring Security 7.2 `HeadersConfigurer` (CSP, referrer, permissions, COOP, CORP), Better Auth 1.7.30 `rateLimit.customRules` and default special rules (`api/rate-limiter`), and its logger (`@better-auth/core` `createLogger`: a custom `log` receives the message and the extra arguments separately).
 
@@ -146,7 +162,7 @@ Already in place from P1: SPA CSRF on every write including the auth gateway, Be
 
 Two findings, not changed yet: Better Auth's `organization/list` loads each organization separately (N+1), and `/internal/authorize` resolves the session twice (once for the session, once inside `hasPermission`). Both are cheap at this size (1 to 2 ms per statement locally); candidates for P8 if they matter.
 
-## P4 (part 1) Customers — implemented, awaiting owner review (2026-12-18)
+## P4 (part 1) Customers — merged (PR 8, 2026-12-18)
 
 The first tenant entity, and the owner's request to see a custom role at work on real data.
 
@@ -167,7 +183,7 @@ The first tenant entity, and the owner's request to see a custom role at work on
 
 **Next:** P4 part 2, projects (composite foreign key to customers, nested deep links).
 
-## P4 (part 2a) Fewer auth calls and SQL — implemented, awaiting owner review (2026-12-18)
+## P4 (part 2a) Fewer auth calls and SQL — merged (PR 9, 2026-12-18)
 
 Owner request: cut auth calls, permission checks and SQL per page drastically without giving up revocation or flexibility. Design: Claude Doc "Fewer auth calls and SQL per page". Owner decision: database notifications keep the cache exact.
 
@@ -200,7 +216,7 @@ Also in this part:
 
 **Next:** P4 part 2b, projects.
 
-## P4 (part 2b) Projects and organization codes — implemented, awaiting owner review (2026-12-18)
+## P4 (part 2b) Projects and organization codes — merged (PR 10, 2026-12-19)
 
 **Owner decisions (2026-12-18):** business tables name the tenant column `org` and store the organization's **4-character code** (e.g. `ACME`; a letter first, then letters or digits) instead of its ID; codes are unique and never change; dev data may be thrown away. A customer with projects cannot be deleted (no cascade).
 
@@ -213,8 +229,47 @@ Also in this part:
 - Projects API `/api/organizations/{org}/projects` (`project:*`): list (by customer, name search), get, create, update (customer fixed), delete, optimistic locking. Deleting a customer with projects: 409 `has_projects`.
 - Demo UI: Projects page with search, projects on each customer page, new project from a customer or with a customer choice, nested deep links `/o/{slug}/customers/{id}/projects/{projectId}` falling back level by level with a notice.
 
-**SQL per request (dev log):** customer, customer list, project, project list: 1 auth call (0 SQL in the auth service when warm) and 1 SQL each; the projects of one customer 2 SQL (the customer is checked first). A customer page with its projects: `/api/me`, the customer and its projects, 3 SQL in total.
+**SQL per request (dev log):** customer, customer list, project, project list, and the projects of one customer: 1 auth call (0 SQL in the auth service when warm) and 1 SQL each. Without search text, lists use no name filter (no `LIKE '%%'`); the customer check behind `?customerId=` runs only when the list is empty.
 
 **Tests (this container):** auth service 92/92; Spring 68/68 (new `ProjectApiTest`: CRUD, 422, 409, cross-tenant read/write/list/reference, database refusal of a foreign customer, delete guard, custom role with project rights only); Playwright 14/14 (new projects flow with deep-link fallbacks; walkthrough includes the projects pages for every role).
 
+Also in this part: the dev nginx kept Vite's HMR WebSocket on the default 60 s read timeout. A background tab sends Vite's 30 s pings late (browsers throttle its timers), nginx closed the socket, and Vite reloaded the page on reconnect: requests without clicks. The frontend location now has 1 h timeouts and repeats the forwarding headers (a location with its own `proxy_set_header` inherits none).
+
 **After pulling:** throw away the demo data and migrate: `psql -d saas_dev -c "DROP TABLE IF EXISTS demo.project, demo.customer CASCADE"`, then `scripts/db-migrate.sh` (adds the codes and creates the new tables).
+
+## P6 Designed components — in review
+
+**Owner decisions (2026-12-19):** Preline behind typed React wrappers (P5); the current look is not the final design, so components take their look from theme tokens only and a new design replaces the theme, not the components.
+
+**Delivered**
+- `packages/ui`: the P5 wrappers (select with search, groups and tags, dialog and stacked sheets, tabs with error counts, action menu, tooltip, toast, data table) with their Preline workarounds, plus button, badge, alert, empty/loading/error states, confirm and discard dialogs, and form helpers: typed fields, German money input, error summary linked to the fields, 422 mapping (`applyServerErrors`), per-form field ids (`FieldIdPrefix`, so stacked sheets never share an id). The sign-in form, organization picker and switcher are restyled on them.
+- Theme: `packages/ui/src/styles.css` (daisyUI light and dark). Two tokens are darkened there because daisyUI's default light theme fails WCAG AA contrast (axe).
+- Demo app: shell (top bar, organization switcher, permission-aware navigation, page header with breadcrumbs). Customers and projects as URL-driven sheets: `/o/{slug}/customers/{id}/projects/{projectId}`, deepest valid level wins with a notice. Lists with search, server-side sort and paging in the URL. Customer sheet with tabs (General, Contacts, Projects), contacts as a field array (add, reorder, remove, max 20), industry from a grouped catalogue. Project sheet with status, German money budget and grouped labels.
+- Behaviour in both sheets: strict dirty navigation (Escape, Close, Cancel, links and browser back ask "Discard changes?"), Undo to the last saved state (focus moves into the form), one request per double-click, 422 errors on their fields with tab counts and a focused summary, 409 keeps the edits with "Save my version anyway" or "Discard my edits and reload", targeted refresh after a write.
+- Demo backend: `industry` and `contacts` on customers (element collection, ordered), `budget` (NUMERIC(14,2), decimal string in JSON) and `labels` on projects, validated against `catalogue.json` (shared with the frontend), sort parameters for customers.
+- Account app: restyled on the same components; removing members, cancelling invitations and deleting roles now confirm first.
+- `/catalogue` in the demo app, dev build only (left out of the production bundle).
+
+**Fixed on the way:** Zod 4 probes for eval with `new Function()` when a schema is created, which the strict CSP reports as a violation even though Zod catches it; `src/zod-config.ts` sets `z.config({ jitless: true })` before any schema exists. The error summary never appeared, because validation ran through `trigger()` (no submit count); saves now go through `handleSubmit`. A missing project's notice showed twice (list and sheet).
+
+**Tests (this container):** auth service 92/92; Spring 72/72 (contacts and industry, sort and paging, budget and labels); Playwright 18/18 against Vite and 18/18 against the built frontend under the strict CSP. New `ui.spec.ts`: keyboard open and focus return, strict dirty navigation incl. browser back, Undo, field array with a server 422 on its field and tab, one request per double-click, German money input and labels after a reload, and axe (WCAG 2.1 A/AA) on 12 pages and sheets with no violations. The walkthrough now also opens the new-customer sheet for every role.
+
+**After the owner's review (2026-12-19):** the footer buttons flickered after a save. Three causes, all fixed: sheets were keyed by record version, so every save rebuilt the whole sheet (now keyed by record; `useFollowLoaded` takes the loaded values into a clean form, and "Discard my edits and reload" into a dirty one); a busy save disabled the other footer buttons (no longer); and a busy button turned grey and dropped the focus (it now refuses clicks with `aria-disabled`, keeps its look and focus, and shows a spinner only after 300 ms, without changing width). The e2e runs left their `e2e-*` organizations and users behind (95 by then): `scripts/e2e-clean.sh` removes them, and `scripts/e2e.sh` runs it before every run (`E2E_KEEP=1` keeps them). Playwright 19/19 on Vite and on the built frontend.
+
+**Switched to Base UI (owner, 2026-12-19):** after the review the owner replaced Preline with Base UI (`@base-ui/react` 1.9.0, not 1.10.0: that release was under a day old and pnpm's minimum release age refuses it). Select and multi-select (`Combobox`), dialogs and sheets (`Dialog`, `AlertDialog`), tabs, menu and tooltip are rewritten on it with the same props, so no screen changed its use of them; `preline.ts` and the five Preline plugins are removed (`spikes/b-preline` stays as the P5 record). API source: the docs shipped in the pinned package (`node_modules/@base-ui/react/docs`). Found and fixed while switching: a nested project sheet beside the customer sheet made the two modal dialogs hide each other from assistive technology (now passed as `nested` into the parent sheet); on a phone, the top bar and the customers table made the page scroll sideways by 92 px (top bar wraps; the table scrolls in its own focusable region). New `mobile.spec.ts` in a `mobile` Playwright project (Pixel 7: touch, 412 px). Playwright 21/21 against Vite and 21/21 against the built frontend under the strict CSP; `scripts/test.sh` again: auth service 92/92, Spring 72/72.
+
+**Fresher theme (owner feedback 2026-12-19):** the owner found the text small, the grey background dull and the customer form plain. Theme only, still tokens: an own daisyUI theme `saas` in `packages/ui/src/styles.css` (white surfaces on a light blue-tinted base, indigo primary, larger radii), Inter as a self-hosted variable font (`@fontsource-variable/inter` 5.3.2, OFL; served from `'self'`, so the CSP is unchanged), base font 17 px, a primary-coloured top bar in both apps, sheets with a white header (primary accent line) and footer around a tinted body, and `FormSection` cards (title plus two-column grid) for the customer and project forms. Tables sit on a white card. axe found two dimmed greys on the new white surfaces (table headers, field hints); both are darkened like the tabs. Playwright 21/21 on Vite and on the built frontend. Screenshots: project files `screens/theme-2026-12-19/`.
+
+**Bundle:** demo app 197 kB gzip JavaScript with Base UI (188 kB with Preline); account app 118 kB. Earlier figure: demo app 188 kB gzip JavaScript (Vite warns about the 633 kB raw chunk; route-level splitting can come with the designed app).
+
+**Not done (deferred):** Lucide icons (the final design picks the icon set); the members and roles pages are restyled but still call Better Auth directly (follow-up below); a manual screen-reader check (VoiceOver or NVDA) needs a person.
+
+**After pulling:** `pnpm install`, then `scripts/db-migrate.sh demo` (new columns and the contact and label tables).
+
+## Open follow-ups
+
+- **Frontend structure, when the designed app starts** (owner, 2026-12-19; about half a day): split the demo and account `router.tsx` files (727 and 834 lines) into one route file per feature, and move the save, conflict and delete logic that the customer and project sheets repeat into one shared hook.
+- **Members and roles pages** (owner decision 2026-12-18): they still call Better Auth directly (`organization/list-members`, `roles/catalog`, 6 to 7 SQL per call, uncached). P6 restyled them but kept these calls; when they are rebuilt in the final design, give them an own read endpoint served from the auth cache, like `/api/me`. Not Better Auth `secondaryStorage`.
+- **Several auth service instances** (P8): rate limits are per process today; move them to database storage, point Spring at a load balancer, and keep the listener on a direct Postgres connection. Details in the Claude Doc "Fewer auth calls and SQL per page".
+- **Tag `v0.1.0`** on the PR 5 merge commit `0cba4dc` has to be pushed by the owner (this build container cannot push tags).
+- **Owner's local checks** still open from P0: Mailpit, Safari with `*.saas.localhost`, nginx on 8443 vs 443.

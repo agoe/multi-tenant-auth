@@ -62,6 +62,12 @@ export async function acceptAsNewUser(page: Page, inviteLink: string, password: 
 }
 
 export async function signOut(page: Page) {
+  // An open sheet is modal and makes the header inert: close it first, as a user would.
+  const sheet = page.getByRole("dialog");
+  if (await sheet.count()) {
+    await sheet.getByRole("button", { name: "Close", exact: true }).first().click();
+    await expect(sheet).toHaveCount(0);
+  }
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 }

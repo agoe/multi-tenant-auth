@@ -24,7 +24,7 @@ The owner's server-rendered, Spring-first UI starter: Kotlin 2.5, Spring Boot 4.
 | Planned in its M4.3: toast, tooltip, searchable single select, action menus, loading/empty/error states, URL-backed filter toolbar | Same list, built in P6 |
 
 ## Behaviour rules to adopt
-- **URL-driven nested state:** `/o/{orgId}/customers?customer={id}&project={id}`; the deepest valid state wins; the server validates the ancestor chain, now scoped by organization, and an unknown or foreign ID falls back to the valid prefix.
+- **URL-driven nested state:** `/o/{orgId}/customers?customer={id}&project={id}` (this project: `/o/{slug}/customers/{id}/projects/{projectId}`); the deepest valid state wins; the server validates the ancestor chain, now scoped by organization, and an unknown or foreign ID falls back to the valid prefix.
 - **Strict dirty navigation:** forms must be clean or explicitly discarded before leaving, including sheet close, route change and browser back.
 - **Baseline Undo:** return to the last saved state.
 - **Server-authoritative validation:** native constraint validation on the client as a convenience; 422 responses with errors keyed by field name are merged into the fields.

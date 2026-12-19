@@ -227,6 +227,14 @@ remove it). For a new user it asks for the password on stdin. Details:
 10. **Password reset:** in the account app, use "Forgot password". Open the reset mail in Mailpit,
    set a new password, and sign in to the demo app with it. The old password no longer works.
 
+11. **Customers and projects:** in the demo app as `owner@example.test`, open Test Org's
+   Customers. Create a customer, add contacts on the Contacts tab, and create a project from its
+   Projects tab with a budget such as `12.500,5` (shown as `12.500,50 €`) and labels. Each record
+   opens as a sheet with its own URL; change a field and press Escape or the browser's back button:
+   you are asked before the edits are thrown away. "Undo changes" returns to the saved state.
+12. **Component catalogue:** `https://demo.saas.localhost:8443/catalogue` shows every UI component
+   (dev build only).
+
 More checks worth trying:
 
 - **Wrong password:** a wrong password is refused. After several fast failed attempts you get
@@ -275,6 +283,11 @@ scripts/e2e.sh            # add --headed to watch, or --ui for Playwright's UI
 8. A member of two organizations picks one and switches in the header.
 9. A superviewer sees every organization, Ping works, and the members page is read-only.
 
+`e2e/tests/ui.spec.ts` checks the designed components as `owner@example.test`: keyboard use and
+focus return, "Discard changes?" on Escape and browser back, Undo, contacts with a server error on
+their field and tab, one request per double-click, the German money input, and axe (WCAG 2.1 A/AA)
+on every demo page and sheet and the account pages.
+
 `e2e/tests/walkthrough.spec.ts` then opens every account and demo page as superadmin, superviewer
 and `owner@example.test` (owner of one organization, plain member of the other) and fails on any
 error alert, failed request, browser error or Content Security Policy violation. The CSP is only
@@ -283,7 +296,8 @@ sent when Spring serves the built frontend, so run the suite once against
 scripts, styles, fonts or images.
 
 Each run creates an organization `e2e-<time>` and two `e2e-*@example.test` users in your dev
-database. Sign-in is rate-limited to 3 per 10 seconds from one address, so some tests wait about
+database. The next run removes them first, with the customers named "E2E …"; run
+`scripts/e2e-clean.sh` alone to tidy up now, or set `E2E_KEEP=1` to keep a failed run's data. Sign-in is rate-limited to 3 per 10 seconds from one address, so some tests wait about
 10 seconds.
 
 `scripts/build.sh` builds everything as release does: frozen lockfiles, type checks, frontend
