@@ -399,30 +399,35 @@ function Contacts({ editable }: { editable: boolean }) {
   const { fields, append, remove, move } = useFieldArray({ control, name: "contacts" });
   const fieldId = useFieldId();
   return (
-    <fieldset disabled={!editable} className="flex flex-col gap-3">
+    <fieldset disabled={!editable} className="flex flex-col gap-4">
       <legend className="sr-only">Contacts</legend>
-      {fields.length === 0 && <p className="text-base-content/80">No contacts yet.</p>}
-      <ol className="flex flex-col gap-3" aria-label="Contacts">
+      {fields.length === 0 && <EmptyState title="No contacts yet." />}
+      <ol className="flex flex-col gap-4" aria-label="Contacts">
         {fields.map((f, i) => (
-          <li key={f.id} className="rounded-box border border-base-300 bg-base-100 p-3 shadow-xs">
-            <div className="grid gap-2 sm:grid-cols-3">
-              <TextField<CustomerValues> name={`contacts.${i}.name`} label={`Contact ${i + 1} name`} autoComplete="off" />
-              <TextField<CustomerValues> name={`contacts.${i}.email`} label={`Contact ${i + 1} email`} type="email" autoComplete="off" />
-              <TextField<CustomerValues> name={`contacts.${i}.phone`} label={`Contact ${i + 1} phone`} type="tel" autoComplete="off" />
-            </div>
-            {editable && (
-              <div className="mt-2 flex gap-2">
-                <Button size="sm" variant="ghost" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`Move contact ${i + 1} up`}>
-                  ↑ Up
-                </Button>
-                <Button size="sm" variant="ghost" disabled={i === fields.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move contact ${i + 1} down`}>
-                  ↓ Down
-                </Button>
-                <Button size="sm" variant="ghost" className="text-error" onClick={() => remove(i)} aria-label={`Remove contact ${i + 1}`}>
-                  Remove
-                </Button>
-              </div>
-            )}
+          <li key={f.id}>
+            <FormSection
+              title={`Contact ${i + 1}`}
+              columns={3}
+              actions={
+                editable && (
+                  <>
+                    <Button size="sm" variant="ghost" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`Move contact ${i + 1} up`}>
+                      ↑ Up
+                    </Button>
+                    <Button size="sm" variant="ghost" disabled={i === fields.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move contact ${i + 1} down`}>
+                      ↓ Down
+                    </Button>
+                    <Button size="sm" variant="ghost" className="text-error" onClick={() => remove(i)} aria-label={`Remove contact ${i + 1}`}>
+                      Remove
+                    </Button>
+                  </>
+                )
+              }
+            >
+              <TextField<CustomerValues> name={`contacts.${i}.name`} label="Name" labelContext={`Contact ${i + 1}`} autoComplete="off" />
+              <TextField<CustomerValues> name={`contacts.${i}.email`} label="Email" labelContext={`Contact ${i + 1}`} type="email" autoComplete="off" />
+              <TextField<CustomerValues> name={`contacts.${i}.phone`} label="Phone" labelContext={`Contact ${i + 1}`} type="tel" autoComplete="off" />
+            </FormSection>
           </li>
         ))}
       </ol>
@@ -458,22 +463,25 @@ function CustomerProjects({
   onNew: () => void;
 }) {
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-semibold">Projects of {customer.name}</h3>
-        {can(permissions, "project", "create") && (
+    <FormSection
+      title="Projects"
+      actions={
+        can(permissions, "project", "create") && (
           <Button size="sm" onClick={onNew}>
             New project
           </Button>
+        )
+      }
+    >
+      <Wide>
+        {"error" in projects ? (
+          <ErrorState title={projects.error} />
+        ) : projects.items.length === 0 ? (
+          <EmptyState title="No projects yet." />
+        ) : (
+          <ProjectTable caption={`Projects of ${customer.name}`} projects={projects.items} total={projects.total} onOpen={onOpen} />
         )}
-      </div>
-      {"error" in projects ? (
-        <ErrorState title={projects.error} />
-      ) : projects.items.length === 0 ? (
-        <EmptyState title="No projects yet." />
-      ) : (
-        <ProjectTable caption={`Projects of ${customer.name}`} projects={projects.items} total={projects.total} onOpen={onOpen} />
-      )}
-    </section>
+      </Wide>
+    </FormSection>
   );
 }

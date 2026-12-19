@@ -223,7 +223,7 @@ test("projects: created from their customer, nested links fall back level by lev
 
   // The customer's Projects tab lists its projects; a new project starts from there.
   await page.getByRole("tab", { name: "Projects" }).click();
-  await expect(page.getByRole("heading", { name: `Projects of ${customer}` })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: customer }).getByRole("region", { name: "Projects" })).toBeVisible();
   await expect(page.getByText("No projects yet.")).toBeVisible();
   await page.getByRole("button", { name: "New project" }).click();
   await expect(page).toHaveURL(new RegExp(`/customers/${customerId}/projects/new$`));

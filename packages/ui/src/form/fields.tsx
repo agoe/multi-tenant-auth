@@ -27,11 +27,13 @@ export function errorOf(errors: FieldErrors, name: string): string | undefined {
   return typeof e?.message === "string" ? e.message : undefined;
 }
 
-function FieldShell({ name, label, hint, error, children, srOnlyLabel }: { name: string; label: string; hint?: string; error?: string; children: ReactNode; srOnlyLabel?: boolean }) {
+/** labelContext is read before the label by assistive technology only, e.g. "Contact 2" + "Name". */
+function FieldShell({ name, label, labelContext, hint, error, children, srOnlyLabel }: { name: string; label: string; labelContext?: string; hint?: string; error?: string; children: ReactNode; srOnlyLabel?: boolean }) {
   const id = useFieldId()(name);
   return (
     <div className="fieldset">
       <label className={srOnlyLabel ? "sr-only" : "fieldset-legend"} htmlFor={id}>
+        {labelContext && <span className="sr-only">{labelContext} </span>}
         {label}
       </label>
       {children}
@@ -60,9 +62,12 @@ export function TextField<T extends FieldValues>({
   placeholder,
   srOnlyLabel,
   readOnly,
+  labelContext,
 }: {
   name: FieldPath<T>;
   label: string;
+  /** Read before the label by screen readers only, for repeated rows: "Contact 2" + "Name". */
+  labelContext?: string;
   type?: "text" | "email" | "tel" | "url" | "number" | "date";
   hint?: string;
   autoComplete?: string;
@@ -74,7 +79,7 @@ export function TextField<T extends FieldValues>({
   const error = errorOf(formState.errors, name);
   const id = useFieldId()(name);
   return (
-    <FieldShell name={name} label={label} hint={hint} error={error} srOnlyLabel={srOnlyLabel}>
+    <FieldShell name={name} label={label} labelContext={labelContext} hint={hint} error={error} srOnlyLabel={srOnlyLabel}>
       <input
         id={id}
         type={type}

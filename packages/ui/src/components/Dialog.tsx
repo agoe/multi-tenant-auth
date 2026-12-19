@@ -56,7 +56,7 @@ export function Dialog({ title, onRequestClose, children, footer, variant = "mod
         >
           <header
             className={`flex items-start justify-between gap-4 ${
-              sheet ? "border-t-4 border-b border-t-primary border-b-base-300 bg-base-100 px-4 py-3 sm:px-6" : "mb-4"
+              sheet ? "border-b border-base-300 bg-base-100 px-4 py-4 sm:px-6" : "mb-4"
             }`}
           >
             <Base.Title className={sheet ? "text-xl font-semibold" : "text-lg font-bold"}>{title}</Base.Title>
@@ -66,7 +66,7 @@ export function Dialog({ title, onRequestClose, children, footer, variant = "mod
               </BaseDialog.Close>
             )}
           </header>
-          <div className={sheet ? "grow overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6" : ""}>{children}</div>
+          <div className={sheet ? "grow overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6" : ""}>{children}</div>
           {footer && (
             <div className={`flex flex-wrap justify-end gap-2 ${sheet ? "border-t border-base-300 bg-base-100 px-4 py-3 sm:px-6" : "mt-6"}`}>{footer}</div>
           )}
