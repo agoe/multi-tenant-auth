@@ -3,6 +3,7 @@
 // file only maps our string values to option objects and styles the parts with theme classes.
 import { useId, useMemo } from "react";
 import { Combobox } from "@base-ui/react/combobox";
+import { Icon } from "./Icon.tsx";
 
 export interface SelectOption {
   value: string;
@@ -137,7 +138,7 @@ export function Select(props: Props) {
                     <Combobox.Chip key={o.value} className="badge badge-neutral badge-soft gap-1 outline-none data-[highlighted]:badge-primary" aria-label={o.label}>
                       {o.label}
                       <Combobox.ChipRemove className="cursor-pointer leading-none" aria-label={`Remove ${o.label}`}>
-                        <span aria-hidden="true">✕</span>
+                        <Icon name="close" className="size-[0.9em]" />
                       </Combobox.ChipRemove>
                     </Combobox.Chip>
                   ))}
@@ -166,10 +167,10 @@ export function Select(props: Props) {
           <Combobox.InputGroup className={groupClass}>
             <Combobox.Input id={inputId} placeholder={placeholder} onBlur={props.onBlur} className={inputClass} {...invalid} />
             <Combobox.Clear className="btn btn-ghost btn-xs btn-square" aria-label={`Clear ${label}`}>
-              <span aria-hidden="true">✕</span>
+              <Icon name="close" className="size-[0.9em]" />
             </Combobox.Clear>
             <Combobox.Trigger className="btn btn-ghost btn-xs btn-square" aria-label={`Show ${label} options`}>
-              <span aria-hidden="true">▾</span>
+              <Icon name="sortDescending" />
             </Combobox.Trigger>
           </Combobox.InputGroup>
           {popup}

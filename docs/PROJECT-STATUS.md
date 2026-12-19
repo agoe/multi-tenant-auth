@@ -2,15 +2,15 @@
 
 ## Where things stand (2026-12-19)
 
-P0 to P4 are merged on `main` (PRs 1 to 10). P5, the UI library evaluation, is done: the owner chose Base UI behind our React wrappers, with daisyUI and React Hook Form + Zod, after first choosing Preline ([P5-UI-EVALUATION](P5-UI-EVALUATION.md)). P6, the designed components and the demo screens built on them, is in review ([below](#p6-designed-components--in-review)).
+P0 to P4 are merged on `main` (PRs 1 to 10). P5, the UI library evaluation, is done: the owner chose Base UI behind our React wrappers, with daisyUI and React Hook Form + Zod, after first choosing Preline ([P5-UI-EVALUATION](P5-UI-EVALUATION.md)). P6 part 1 (the designed components and the demo screens) is merged (PR 11); the rest of P6, the account app on sheets with its own cached read endpoint, the router split, the shared sheet hook and icons, is in review ([below](#p6-rest-account-app-on-sheets--in-review)).
 
 What is built, in one place:
 - **Apps:** account app (sign-in, invitations, recovery, organizations, members, roles) and demo app (customers, projects), each a Spring Boot app serving its React SPA, behind nginx on `<app>.saas.localhost:8443`, sharing one Better Auth session cookie.
 - **Authorization:** every business request is one call to the auth service's `/internal/authorize`, answered from a cache that Postgres `LISTEN/NOTIFY` triggers keep exact (sign-out and role changes apply on the next request). SPAs start each page from one `GET /api/me`. See [AUTH-SERVICE](architecture/AUTH-SERVICE.md#authorization-cache).
 - **Tenant key:** the organization's immutable 4-character code (`ACME`; a letter first, then letters or digits) is the `org` column of business tables and names the organization in API paths (`/api/organizations/ACME/...`). Client URLs use the slug (`/o/acme/...`). See [MULTI-TENANCY](architecture/MULTI-TENANCY.md).
 - **Dev environment:** `scripts/dev-start.sh` (`--restart`, port checks, `dev.env` for ports, `DEV_LOG_SQL`/`DEV_LOG_AUTH`, `DEV_FRONTEND=built`, `DEV_EXTERNAL` for IntelliJ), `scripts/dev-stop.sh`, `scripts/test.sh`, `scripts/e2e.sh`. See [GETTING-STARTED](GETTING-STARTED.md).
-- **UI:** `packages/ui` holds the components (Base UI behind our React wrappers, daisyUI styling from theme tokens only, form helpers for React Hook Form + Zod); the demo app's `/catalogue` (dev build only) shows all of them. See [FRONTEND](architecture/FRONTEND.md#component-layer-p6).
-- **Tests:** auth service 92, Spring 72 (run with JDK 26's final-field deny and a German locale), Playwright 21 (including every page as every seeded role, keyboard and dirty-navigation checks, axe on every page and sheet, and a phone-sized touch run), against Vite and against the built frontend with the strict CSP.
+- **UI:** `packages/ui` holds the components (Base UI behind our React wrappers, daisyUI styling from theme tokens only, form helpers for React Hook Form + Zod, `useSheetForm` for every form in a sheet, Lucide icons behind `Icon`); the demo app's `/catalogue` (dev build only) shows all of them. Both apps create and edit in URL-driven side sheets. See [FRONTEND](architecture/FRONTEND.md#component-layer-p6).
+- **Tests:** auth service 98, Spring 75 (run with JDK 26's final-field deny and a German locale), Playwright 22 (including every page as every seeded role, keyboard and dirty-navigation checks, axe on every page and sheet, and a phone-sized touch run), against Vite and against the built frontend with the strict CSP.
 
 Open follow-ups are listed at the [end of this file](#open-follow-ups).
 
@@ -237,7 +237,7 @@ Also in this part: the dev nginx kept Vite's HMR WebSocket on the default 60 s r
 
 **After pulling:** throw away the demo data and migrate: `psql -d saas_dev -c "DROP TABLE IF EXISTS demo.project, demo.customer CASCADE"`, then `scripts/db-migrate.sh` (adds the codes and creates the new tables).
 
-## P6 Designed components — in review
+## P6 Designed components — merged (PR 11, 2026-12-19)
 
 **Owner decisions (2026-12-19):** Preline behind typed React wrappers (P5); the current look is not the final design, so components take their look from theme tokens only and a new design replaces the theme, not the components.
 
@@ -262,14 +262,29 @@ Also in this part: the dev nginx kept Vite's HMR WebSocket on the default 60 s r
 
 **Bundle:** demo app 197 kB gzip JavaScript with Base UI (188 kB with Preline); account app 118 kB. Earlier figure: demo app 188 kB gzip JavaScript (Vite warns about the 633 kB raw chunk; route-level splitting can come with the designed app).
 
-**Not done (deferred):** Lucide icons (the final design picks the icon set); the members and roles pages are restyled but still call Better Auth directly (follow-up below); a manual screen-reader check (VoiceOver or NVDA) needs a person.
+**Not done in PR 11:** icons, the account app's sheets and its cached read endpoint, and the router split followed in the next part (below). A manual screen-reader check (VoiceOver or NVDA) still needs a person.
 
 **After pulling:** `pnpm install`, then `scripts/db-migrate.sh demo` (new columns and the contact and label tables).
 
+## P6 (rest) Account app on sheets — in review
+
+**Owner asks (2026-12-19):** "use the sheet model for creation and editing where it makes sense", including the account app; the follow-ups from the earlier reviews (own cached read endpoint for the members and roles pages, router split, one shared sheet-save hook, Lucide icons).
+
+**Delivered**
+- **One cached read for the members and roles pages:** `GET /api/organizations/{code}/administration` (account app, `OrganizationAdminController`) calls the auth service's new `POST /internal/organization-admin`, answered from the authorization cache: members with email, name and role, pending invitations (only for those who may invite; `null` otherwise), what the caller may change (`canInvite`, `canCancelInvitations`, `canUpdateMembers`, `canRemoveMembers`) and the role catalog (`roleCatalog()`, the same function `/roles/catalog` uses). Two new cache stores (members and pending invitations per organization); invitation notifications now carry the organization, so only that organization's list is evicted. Like the permissions hint it is excluded from the tenant interceptor (no single permission; the auth service checks membership: 403 otherwise, 404 for a malformed code, and 404 in the demo app, which has no such route). A warm load runs no SQL; before, the members page cost 2 uncached Better Auth calls with 6 to 7 SQL statements each. Writes stay on Better Auth's and `/platform`'s endpoints. The client's `list` and `catalog` calls are removed.
+- **Account app on sheets**, each with its own URL over the page it belongs to: new organization (`/organizations/new`, superadmins), invite member (`/o/{slug}/members/invite`), one member's role and removal (`/o/{slug}/members/{memberId}`), new role and one custom role's permissions and deletion (`/o/{slug}/roles/new`, `/o/{slug}/roles/{role}`). Same behaviour as the demo sheets: dirty-guard, one submit at a time, error summary, known server errors on their field (slug or code taken, role name taken, already a member or invited), toasts. The members and roles pages, the home page's invitations and the top bar follow the demo app's shell (primary top bar with organization switcher, page navigation, white cards). React Hook Form + Zod now in the account app too (same pinned versions as the demo app).
+- **`useSheetForm`** in `packages/ui/src/sheet/sheet-form.tsx` (with `useLeaveGuard`, `useFollowLoaded`, `ConflictAlert`, moved from the demo app's `record-form.tsx`): busy state, single flight, server error, 409 conflict, field errors, leave-guard. The demo customer and project sheets and all account sheets use it. When the server's errors are put on the fields, the alert above the form only says "Please correct the marked fields." instead of repeating them.
+- **Router split:** demo `router.tsx` (727 lines) into `routes/root.tsx`, `organization.tsx`, `customer-routes.tsx`, `project-routes.tsx`; account `router.tsx` (834 lines) into `routes/home.tsx`, `recovery.tsx`, `invitation.tsx`, `organization.tsx`, `members.tsx`, `roles.tsx`, plus `shell.tsx`, `errors.ts`, `forms.ts`. Each `router.tsx` now only builds the route tree.
+- **Icons:** `lucide-react` 1.94.0 (ISC, no dependencies) in `packages/ui`, used only through `Icon` (`components/Icon.tsx`), which maps meanings (`add`, `delete`, `members`…) to Lucide icons, so the final design can change the set in one file. `Button` takes `icon`; used in navigation, page actions, sheet footers, alerts, sort headers, close and chip-remove buttons. Icons next to text are `aria-hidden`.
+
+**Tests (this container):** auth service 98/98 (new `organization-admin.test.ts`: owner, plain member, superviewer and superadmin, outsiders, unknown code, catalog parity with `/roles/catalog`, changes visible on the next read); Spring 75/75 (new `OrganizationAdminTest`, plus the 404 in the demo app); Playwright 22/22 against Vite and 22/22 against the built frontend under the strict CSP. `account-flows.spec.ts` now drives every account sheet (validation on the slug field, role name taken on its field, discard on cancel, role change, a role in use cannot be deleted, an admin is offered no owner role); the walkthrough opens the three account sheets as every seeded role; axe runs on the invite and new-role sheets (also with errors) and a member's sheet; `mobile.spec.ts` checks the account pages and sheets on the phone.
+
+**Bundle:** demo app 201 kB gzip JavaScript; account app 195 kB (was 118 kB: Base UI's combobox and dialog, React Hook Form and Zod now load there too).
+
+**After pulling:** `pnpm install`, then `scripts/db-migrate.sh auth` (the invitation notification now carries the organization).
+
 ## Open follow-ups
 
-- **Frontend structure, when the designed app starts** (owner, 2026-12-19; about half a day): split the demo and account `router.tsx` files (727 and 834 lines) into one route file per feature, and move the save, conflict and delete logic that the customer and project sheets repeat into one shared hook.
-- **Members and roles pages** (owner decision 2026-12-18): they still call Better Auth directly (`organization/list-members`, `roles/catalog`, 6 to 7 SQL per call, uncached). P6 restyled them but kept these calls; when they are rebuilt in the final design, give them an own read endpoint served from the auth cache, like `/api/me`. Not Better Auth `secondaryStorage`.
 - **Several auth service instances** (P8): rate limits are per process today; move them to database storage, point Spring at a load balancer, and keep the listener on a direct Postgres connection. Details in the Claude Doc "Fewer auth calls and SQL per page".
 - **Tag `v0.1.0`** on the PR 5 merge commit `0cba4dc` has to be pushed by the owner (this build container cannot push tags).
 - **Owner's local checks** still open from P0: Mailpit, Safari with `*.saas.localhost`, nginx on 8443 vs 443.

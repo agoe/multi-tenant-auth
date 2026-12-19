@@ -16,3 +16,5 @@ export { Tooltip } from "./components/Tooltip.tsx";
 export { fieldId, FieldIdPrefix, useFieldId, errorOf, MoneyField, MoneyInput, SelectField, TextAreaField, TextField } from "./form/fields.tsx";
 export { formatMoney, parseMoney } from "./form/money.ts";
 export { applyServerErrors, ErrorSummary, errorCountsByTab, flattenErrors, type FieldErrorEntry } from "./form/summary.tsx";
+export { ConflictAlert, useFollowLoaded, useLeaveGuard, useSheetForm, type SheetForm } from "./sheet/sheet-form.tsx";
+export { Icon, type IconName } from "./components/Icon.tsx";

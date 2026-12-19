@@ -1,6 +1,7 @@
 // Data table with server-side sort and pagination. Sorting is a button in the header cell;
 // aria-sort tells screen readers the current order.
 import type { ReactNode } from "react";
+import { Icon } from "./Icon.tsx";
 
 export interface Column<T, K extends string> {
   key: string;
@@ -51,7 +52,7 @@ export function DataTable<T extends { id: string }, K extends string>({
                     {c.sortKey ? (
                       <button type="button" className="btn btn-ghost btn-xs" onClick={() => onSort(c.sortKey!)}>
                         {c.header}
-                        <span aria-hidden="true">{active ? (dir === "asc" ? " ▲" : " ▼") : " ↕"}</span>
+                        <Icon name={active ? (dir === "asc" ? "sortAscending" : "sortDescending") : "sortNone"} className={active ? "" : "opacity-60"} />
                       </button>
                     ) : (
                       c.header

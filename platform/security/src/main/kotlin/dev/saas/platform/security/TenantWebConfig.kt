@@ -15,7 +15,7 @@ class TenantWebConfig(
     override fun addInterceptors(registry: InterceptorRegistry) {
         registry.addInterceptor(tenantAuthorization)
             .addPathPatterns("/api/organizations/**")
-            .excludePathPatterns(PERMISSIONS_PATH)
+            .excludePathPatterns(PERMISSIONS_PATH, ADMINISTRATION_PATH)
     }
 
     override fun addArgumentResolvers(resolvers: MutableList<HandlerMethodArgumentResolver>) {
@@ -25,5 +25,11 @@ class TenantWebConfig(
     companion object {
         /** Effective permissions; membership is checked by the endpoint itself. */
         const val PERMISSIONS_PATH = "/api/organizations/{org}/permissions"
+
+        /**
+         * The account app's members and roles pages in one read. Like [PERMISSIONS_PATH] it needs no
+         * single permission: the auth service checks membership and returns only what the caller may see.
+         */
+        const val ADMINISTRATION_PATH = "/api/organizations/{org}/administration"
     }
 }

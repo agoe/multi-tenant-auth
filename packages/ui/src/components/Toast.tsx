@@ -1,5 +1,6 @@
 // Toasts in a polite live region; daisyUI's toast/alert classes for the look.
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { Icon } from "./Icon.tsx";
 
 type Kind = "success" | "error" | "info";
 interface Toast {
@@ -25,7 +26,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div key={t.id} className={`alert ${kindClass[t.kind]}`}>
             <span>{t.text}</span>
             <button type="button" className="btn btn-xs btn-ghost" aria-label="Dismiss" onClick={() => setToasts((all) => all.filter((x) => x.id !== t.id))}>
-              ✕
+              <Icon name="close" />
             </button>
           </div>
         ))}

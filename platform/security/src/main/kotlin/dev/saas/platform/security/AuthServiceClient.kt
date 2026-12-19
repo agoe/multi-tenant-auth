@@ -86,6 +86,13 @@ class AuthServiceClient(
             },
         )
 
+    /**
+     * The account app's members and roles pages in one read: members, pending invitations, the role
+     * catalog and the caller's rights in the organization with this code. null on any failure.
+     */
+    fun organizationAdmin(cookie: String?, organizationCode: String): Pair<Int, JsonNode?>? =
+        post("/internal/organization-admin", cookie, mapOf("organizationCode" to organizationCode))
+
     private fun post(path: String, cookie: String?, body: Any): Pair<Int, JsonNode?>? {
         val request =
             HttpRequest.newBuilder(baseUri.resolve(path))

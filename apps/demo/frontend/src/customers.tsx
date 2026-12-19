@@ -24,12 +24,14 @@ import {
   TextField,
   useToast,
   type Column,
+  ConflictAlert,
   FormSection,
+  useFollowLoaded,
+  useSheetForm,
   Wide,
 } from "@saas/ui";
 import { industryOptions, labelOf } from "./catalogue.ts";
 import { describeError, describeFieldError, staleVersionOf } from "./errors.ts";
-import { ConflictAlert, useFollowLoaded, useLeaveGuard, useSingleFlight } from "./record-form.tsx";
 import { ProjectTable } from "./projects.tsx";
 
 // --- List ----------------------------------------------------------------------------------------
@@ -94,10 +96,10 @@ export function CustomerList({
             <span className="fieldset-legend">Search by name</span>
             <input className="input" type="search" name="q" value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} />
           </label>
-          <Button type="submit">Search</Button>
+          <Button type="submit" icon="search">Search</Button>
         </form>
         {can(permissions, "customer", "create") && (
-          <Button variant="primary" onClick={onNew}>
+          <Button variant="primary" icon="add" onClick={onNew}>
             New customer
           </Button>
         )}
@@ -218,11 +220,7 @@ export function CustomerSheet({
   const deletable = customer !== undefined && can(permissions, "customer", "delete");
   const tabs = customer && projects !== null ? TABS : TABS.filter((t) => t.id !== "projects");
   const [tab, setTab] = useState<TabId>(notice ? "projects" : "general");
-  const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const single = useSingleFlight();
 
   const form = useForm<CustomerValues>({
     resolver: zodResolver(customerSchema),
@@ -235,7 +233,14 @@ export function CustomerSheet({
   const { formState } = form;
   // Read during render: React Hook Form only tracks the formState fields a render reads.
   const { isDirty, submitCount, errors } = formState;
-  const guard = useLeaveGuard(() => form.formState.isDirty, path);
+  const sheet = useSheetForm({
+    form,
+    path,
+    describeError: (e) => describeError(e),
+    applyFieldErrors: (e) => applyServerErrors(form, e, describeFieldError),
+    conflictOf: staleVersionOf,
+    onInvalid: () => showFirstTabWithErrors(),
+  });
   const reload = useFollowLoaded(form, customer?.version, () => valuesOf(customer), onReload);
   const counts = errorCountsByTab(errors, tabs);
 
@@ -246,58 +251,38 @@ export function CustomerSheet({
   };
 
   const save = (overwriteVersion?: string) =>
-    single(async () => {
-      // handleSubmit counts the attempt, so the error summary appears and takes the focus.
-      const valid: { values?: CustomerValues } = {};
-      await form.handleSubmit((values) => void (valid.values = values), showFirstTabWithErrors)();
-      const v = valid.values;
-      if (!v) return;
-      const input = {
-        name: v.name.trim(),
-        email: v.email.trim() || null,
-        industry: v.industry || null,
-        contacts: v.contacts.map((c) => ({ name: c.name.trim(), email: c.email.trim() || null, phone: c.phone.trim() || null })),
-      };
-      setBusy(true);
-      setError(null);
-      try {
-        const saved = customer
-          ? await api.update(customer.id, { ...input, version: overwriteVersion ?? customer.version })
-          : await api.create(input);
-        setConflict(null);
-        form.reset(v);
-        if (!customer) guard.allow(); // creating navigates to the new record's URL
-        toast("success", "Saved.");
-        onSaved(saved, !customer);
-      } catch (e) {
-        const current = staleVersionOf(e);
-        if (current) setConflict(current);
-        else if (applyServerErrors(form, e, describeFieldError)) {
-          setError(describeError(e));
-          showFirstTabWithErrors();
-        } else setError(describeError(e));
-      } finally {
-        setBusy(false);
-      }
-    });
+    sheet.submit(
+      async (v, overwrite) => {
+        const input = {
+          name: v.name.trim(),
+          email: v.email.trim() || null,
+          industry: v.industry || null,
+          contacts: v.contacts.map((c) => ({ name: c.name.trim(), email: c.email.trim() || null, phone: c.phone.trim() || null })),
+        };
+        const saved = customer ? await api.update(customer.id, { ...input, version: overwrite ?? customer.version }) : await api.create(input);
+        return () => {
+          toast("success", "Saved.");
+          onSaved(saved, !customer);
+        };
+      },
+      // Creating moves to the new customer's URL.
+      { leaves: !customer, overwriteVersion },
+    );
 
-  const remove = () =>
-    single(async () => {
-      if (!customer) return;
-      setBusy(true);
-      try {
+  const remove = async () => {
+    if (!customer) return;
+    await sheet.run(
+      async () => {
         await api.remove(customer.id, customer.version);
-        guard.allow(); // closing after a delete must not ask
-        setConfirmDelete(false);
-        toast("success", `Deleted ${customer.name}.`);
-        onDeleted();
-      } catch (e) {
-        setConfirmDelete(false);
-        setError(describeError(e));
-      } finally {
-        setBusy(false);
-      }
-    });
+        return () => {
+          toast("success", `Deleted ${customer.name}.`);
+          onDeleted();
+        };
+      },
+      { leaves: true }, // closing after a delete must not ask
+    );
+    setConfirmDelete(false);
+  };
 
   return (
     <Dialog
@@ -308,12 +293,12 @@ export function CustomerSheet({
       footer={
         <>
           {deletable && (
-            <Button variant="danger" className="me-auto" onClick={() => setConfirmDelete(true)}>
+            <Button variant="danger" icon="delete" className="me-auto" onClick={() => setConfirmDelete(true)}>
               Delete customer
             </Button>
           )}
           {editable && (
-            <Button variant="ghost" disabled={!isDirty}
+            <Button variant="ghost" icon="undo" disabled={!isDirty}
               onClick={() => {
                 // The button disables itself: move the focus into the form, not to the page.
                 form.reset();
@@ -326,7 +311,7 @@ export function CustomerSheet({
           )}
           <Button onClick={onClose}>{editable ? "Cancel" : "Close"}</Button>
           {editable && (
-            <Button variant="primary" busy={busy} disabled={conflict !== null} onClick={() => void save()}>
+            <Button variant="primary" busy={sheet.busy} disabled={sheet.conflict !== null} onClick={() => void save()}>
               {customer ? "Save" : "Create"}
             </Button>
           )}
@@ -343,12 +328,12 @@ export function CustomerSheet({
           <Alert tone="info">Read-only: you can view this customer, but not change it.</Alert>
         </div>
       )}
-      {error && (
+      {sheet.error && (
         <div className="mb-4">
-          <Alert tone="error">{error}</Alert>
+          <Alert tone="error">{sheet.error}</Alert>
         </div>
       )}
-      {conflict && <ConflictAlert thing="customer" busy={busy} onOverwrite={() => void save(conflict)} onReload={() => { setConflict(null); reload(); }} />}
+      {sheet.conflict && <ConflictAlert thing="customer" busy={sheet.busy} onOverwrite={() => void save(sheet.conflict!)} onReload={() => { sheet.clearConflict(); reload(); }} />}
       <FormProvider {...form}>
         <FieldIdPrefix value="customer">
         <form
@@ -384,11 +369,11 @@ export function CustomerSheet({
         </FieldIdPrefix>
       </FormProvider>
       {confirmDelete && customer && (
-        <ConfirmDialog title={`Delete ${customer.name}?`} confirmLabel="Yes, delete" cancelLabel="Keep it" danger busy={busy} onConfirm={() => void remove()} onCancel={() => setConfirmDelete(false)}>
+        <ConfirmDialog title={`Delete ${customer.name}?`} confirmLabel="Yes, delete" cancelLabel="Keep it" danger busy={sheet.busy} onConfirm={() => void remove()} onCancel={() => setConfirmDelete(false)}>
           <p>The customer is deleted for everyone in {organization.name}.</p>
         </ConfirmDialog>
       )}
-      {guard.dialog}
+      {sheet.guardDialog}
     </Dialog>
   );
 }
@@ -411,13 +396,13 @@ function Contacts({ editable }: { editable: boolean }) {
               actions={
                 editable && (
                   <>
-                    <Button size="sm" variant="ghost" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`Move contact ${i + 1} up`}>
-                      ↑ Up
+                    <Button size="sm" variant="ghost" disabled={i === 0} onClick={() => move(i, i - 1)} icon="up" aria-label={`Move contact ${i + 1} up`}>
+                      Up
                     </Button>
-                    <Button size="sm" variant="ghost" disabled={i === fields.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move contact ${i + 1} down`}>
-                      ↓ Down
+                    <Button size="sm" variant="ghost" disabled={i === fields.length - 1} onClick={() => move(i, i + 1)} icon="down" aria-label={`Move contact ${i + 1} down`}>
+                      Down
                     </Button>
-                    <Button size="sm" variant="ghost" className="text-error" onClick={() => remove(i)} aria-label={`Remove contact ${i + 1}`}>
+                    <Button size="sm" variant="ghost" className="text-error" onClick={() => remove(i)} icon="delete" aria-label={`Remove contact ${i + 1}`}>
                       Remove
                     </Button>
                   </>
@@ -433,7 +418,7 @@ function Contacts({ editable }: { editable: boolean }) {
       </ol>
       {editable && fields.length < 20 && (
         <div>
-          <Button
+          <Button icon="add"
             size="sm"
             onClick={() => {
               append({ name: "", email: "", phone: "" });
@@ -467,7 +452,7 @@ function CustomerProjects({
       title="Projects"
       actions={
         can(permissions, "project", "create") && (
-          <Button size="sm" onClick={onNew}>
+          <Button size="sm" icon="add" onClick={onNew}>
             New project
           </Button>
         )

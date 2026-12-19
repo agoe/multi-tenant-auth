@@ -12,6 +12,10 @@ const pages = [
   `${ACCOUNT}/o/test-org/roles`,
   `${ACCOUNT}/o/second-org/members`,
   `${ACCOUNT}/o/second-org/roles`,
+  // Sheets over those pages; a user who may not use one gets a notice, not an error.
+  `${ACCOUNT}/organizations/new`,
+  `${ACCOUNT}/o/test-org/members/invite`,
+  `${ACCOUNT}/o/test-org/roles/new`,
   `${DEMO}/`,
   `${DEMO}/o/test-org`,
   `${DEMO}/o/second-org`,

@@ -45,13 +45,30 @@ export interface RoleRow {
   permission: string;
 }
 
+/** A member of one organization, for the account app's members page. */
+export interface OrganizationMemberRow {
+  id: string;
+  userId: string;
+  role: string;
+  email: string;
+  name: string;
+}
+
+/** A pending invitation of one organization; expiry is checked when it is read. */
+export interface OrganizationInvitationRow {
+  id: string;
+  email: string;
+  role: string | null;
+  expiresAt: Date;
+}
+
 type Change =
   | { t: "session"; id: string; user: string }
   | { t: "user"; user: string }
   | { t: "member"; user: string; org: string }
   | { t: "organization"; org: string }
   | { t: "organizationRole"; org: string }
-  | { t: "invitation"; email: string }
+  | { t: "invitation"; email: string; org?: string }
   | { t: "all" };
 
 const TTL_MS = 5 * 60 * 1000;
@@ -181,6 +198,10 @@ export class AuthCache {
   readonly roles = new Store<string, RoleRow[]>();
   /** Key: email in lower case. */
   readonly invitations = new Store<string, InvitationRow[]>();
+  /** Key: organization ID. The members with email and name (members and roles pages). */
+  readonly organizationMembers = new Store<string, OrganizationMemberRow[]>();
+  /** Key: organization ID. Its pending invitations. */
+  readonly organizationInvitations = new Store<string, OrganizationInvitationRow[]>();
   readonly stats: CacheStats = { hits: 0, misses: 0, evictions: 0 };
 
   /** False while the change listener is not connected: callers must not use the cache. */
@@ -239,9 +260,12 @@ export class AuthCache {
         this.sessions.invalidateLoads();
         for (const cookie of this.sessionsByUser.take(change.user)) this.sessions.delete(cookie);
         this.memberships.delete(change.user);
+        // Member lists carry email and name; user changes are rare, so drop them all.
+        this.organizationMembers.clear();
         break;
       case "member":
         this.memberships.delete(change.user);
+        this.organizationMembers.delete(change.org);
         break;
       case "organization":
         this.organizations.delete(change.org);
@@ -252,11 +276,16 @@ export class AuthCache {
         // A membership load running now may list this organization under its old slug or name.
         this.memberships.invalidateLoads();
         this.roles.delete(change.org);
+        this.organizationMembers.delete(change.org);
+        this.organizationInvitations.delete(change.org);
         // Invitations carry the organization's name; renames are rare, so drop them all.
         this.invitations.clear();
         break;
       case "invitation":
         this.invitations.delete(change.email);
+        // Notifications from before the organization was added to the payload: drop them all.
+        if (change.org) this.organizationInvitations.delete(change.org);
+        else this.organizationInvitations.clear();
         break;
       case "organizationRole":
         this.roles.delete(change.org);
@@ -274,6 +303,8 @@ export class AuthCache {
     this.allOrganizations.clear();
     this.roles.clear();
     this.invitations.clear();
+    this.organizationMembers.clear();
+    this.organizationInvitations.clear();
     this.sessionsById.clear();
     this.sessionsByUser.clear();
     this.membersByOrg.clear();

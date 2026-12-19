@@ -5,6 +5,7 @@
 import { useRef, type ReactNode, type RefObject } from "react";
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
+import { Icon } from "./Icon.tsx";
 
 interface Props {
   title: string;
@@ -62,7 +63,7 @@ export function Dialog({ title, onRequestClose, children, footer, variant = "mod
             <Base.Title className={sheet ? "text-xl font-semibold" : "text-lg font-bold"}>{title}</Base.Title>
             {role === "dialog" && (
               <BaseDialog.Close className="btn btn-sm btn-ghost btn-square" aria-label="Close">
-                ✕
+                <Icon name="close" />
               </BaseDialog.Close>
             )}
           </header>
