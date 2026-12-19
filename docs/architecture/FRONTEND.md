@@ -21,7 +21,7 @@ apps/<app>/frontend/src/
 P1 built minimal unstyled shells: the account app (sign up, verification landing, sign in, forgot/reset password, create organization) and the demo app (own sign-in, organizations, ping, sign out), on the shared `packages/api-client`. P2 moved both apps to TanStack Router: tenant routes `/o/$slug/...`, the organization picker and switcher (`packages/ui`), the invitation page `/invite/$invitationId` and the members page `/o/$slug/members` in the account app; sign-up and the verification landing are gone (invite-only, [ACCOUNTS-AND-TENANTS](ACCOUNTS-AND-TENANTS.md)). Styling and widget libraries wait for the P5 evaluation.
 
 ## Component layer: open evaluation (P5)
-**Result (2026-12-19):** see [P5-UI-EVALUATION](../P5-UI-EVALUATION.md); the owner decides.
+**Result (2026-12-19):** the owner chose variant B, Preline behind typed React wrappers; see [P5-UI-EVALUATION](../P5-UI-EVALUATION.md).
 
 **Question:** are daisyUI styling plus our own typed React components enough, or do we need a behaviour library such as Preline, accepting its friction with React? Nothing is preselected. Preline is the named candidate to evaluate.
 

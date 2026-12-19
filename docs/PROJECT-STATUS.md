@@ -2,7 +2,7 @@
 
 ## Where things stand (2026-12-19)
 
-P0 to P4 are merged on `main` (PRs 1 to 10). P5, the UI library evaluation, is done and waits for the owner's decision: [P5-UI-EVALUATION](P5-UI-EVALUATION.md) recommends daisyUI with our own React components and React Hook Form + Zod.
+P0 to P4 are merged on `main` (PRs 1 to 10). P5, the UI library evaluation, is done: the owner chose Preline 5.1 plugins behind typed React wrappers, with daisyUI and React Hook Form + Zod ([P5-UI-EVALUATION](P5-UI-EVALUATION.md)).
 
 What is built, in one place:
 - **Apps:** account app (sign-in, invitations, recovery, organizations, members, roles) and demo app (customers, projects), each a Spring Boot app serving its React SPA, behind nginx on `<app>.saas.localhost:8443`, sharing one Better Auth session cookie.

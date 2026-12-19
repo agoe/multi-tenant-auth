@@ -1,6 +1,6 @@
 # P5 result: UI component layer and form library
 
-Status: evaluated 2026-12-19, **waiting for the owner's decision**. The question and criteria are in [FRONTEND](architecture/FRONTEND.md#component-layer-open-evaluation-p5); the code is in [`spikes/`](../spikes/README.md).
+Status: evaluated 2026-12-19. **Owner's decision (2026-12-19): variant B, Preline behind typed React wrappers**, against the recommendation below. The question and criteria are in [FRONTEND](architecture/FRONTEND.md#component-layer-open-evaluation-p5); the code is in [`spikes/`](../spikes/README.md).
 
 ## Recommendation
 **Variant A: daisyUI + our own React components, with React Hook Form + Zod.**
@@ -62,4 +62,4 @@ The customer editor was built twice on variant A (`VITE_FORM=tanstack` builds th
 - TanStack Query: unchanged since P4. The router loaders cover what P6 needs so far.
 
 ## Decision
-Waiting for the owner. With A chosen, P6 moves the components from `spikes/a-daisy/src/ui` into `packages/ui` and builds the designed apps on them.
+The owner chose variant B on 2026-12-19. P6 moves the wrappers from `spikes/b-preline/src/ui` (with `preline.ts`, the table and the toast) into `packages/ui`, keeps every workaround and its comment, and keeps the two known gaps listed until Preline fixes them. Forms stay on React Hook Form + Zod. The Preline licence text goes into the shipped apps' third-party notices.
