@@ -2,7 +2,7 @@
 
 Each milestone requires code, documentation, automated tests and explicit local acceptance before proceeding. The Spring-to-auth integration comes first, as a P1 walking skeleton, so the riskiest link is proven before role administration is built on top of it. Features and behaviour follow the functional reference [modern-spring-ui](architecture/MODERN-SPRING-UI.md).
 
-Status (2026-12-19): P0 to P4 merged (PRs 1 to 10, see [PROJECT-STATUS](PROJECT-STATUS.md)); P5 next.
+Status (2026-12-19): P0 to P4 merged (PRs 1 to 10, see [PROJECT-STATUS](PROJECT-STATUS.md)); P5 evaluated ([P5-UI-EVALUATION](P5-UI-EVALUATION.md)), waiting for the owner's decision.
 
 | Milestone | Deliverable | Gate |
 |---|---|---|

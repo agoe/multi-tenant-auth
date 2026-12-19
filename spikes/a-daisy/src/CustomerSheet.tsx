@@ -15,6 +15,7 @@ import {
   type CustomerForm,
   type TabId,
 } from "@spike/shared";
+import { CustomerEditorTanstack } from "./CustomerEditorTanstack.tsx";
 import { Combobox } from "./ui/Combobox.tsx";
 import { ConfirmDiscard, Dialog } from "./ui/Dialog.tsx";
 import { Tabs } from "./ui/Tabs.tsx";
@@ -59,7 +60,9 @@ export function CustomerSheet({
       </Dialog>
     );
   }
-  return <CustomerEditor customer={customer} opener={opener} onClose={onClose} onSaved={onSaved} onOpenProject={onOpenProject} projectOpen={projectOpen} />;
+  // P5 form-library comparison: VITE_FORM=tanstack builds the TanStack Form version instead.
+  const Editor = import.meta.env.VITE_FORM === "tanstack" ? CustomerEditorTanstack : CustomerEditor;
+  return <Editor customer={customer} opener={opener} onClose={onClose} onSaved={onSaved} onOpenProject={onOpenProject} projectOpen={projectOpen} />;
 }
 
 function CustomerEditor({

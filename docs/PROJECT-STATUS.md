@@ -2,7 +2,7 @@
 
 ## Where things stand (2026-12-19)
 
-P0 to P4 are merged on `main` (PRs 1 to 10). Next: P5, the UI library evaluation (daisyUI with own React components against Preline), which the owner decides.
+P0 to P4 are merged on `main` (PRs 1 to 10). P5, the UI library evaluation, is done and waits for the owner's decision: [P5-UI-EVALUATION](P5-UI-EVALUATION.md) recommends daisyUI with our own React components and React Hook Form + Zod.
 
 What is built, in one place:
 - **Apps:** account app (sign-in, invitations, recovery, organizations, members, roles) and demo app (customers, projects), each a Spring Boot app serving its React SPA, behind nginx on `<app>.saas.localhost:8443`, sharing one Better Auth session cookie.
