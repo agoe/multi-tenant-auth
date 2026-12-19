@@ -46,23 +46,30 @@ export function Dialog({ title, onRequestClose, children, footer, variant = "mod
         <Base.Popup
           initialFocus={initialFocus}
           finalFocus={opener}
-          className={`fixed z-[80] flex flex-col bg-base-100 p-4 shadow-xl outline-none sm:p-6 ${
+          className={`fixed z-[80] flex flex-col shadow-xl outline-none ${
             sheet
-              ? // A full-screen page on phones, a side sheet from sm up.
-                "inset-0 sm:inset-y-0 sm:start-auto sm:end-0 sm:w-full sm:max-w-2xl"
-              : "start-1/2 top-1/2 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-box"
+              ? // A full-screen page on phones, a side sheet from sm up. The body is tinted so form
+                // sections on base-100 stand out; header and footer stay on base-100.
+                "inset-0 bg-base-200 sm:inset-y-0 sm:start-auto sm:end-0 sm:w-full sm:max-w-2xl"
+              : "start-1/2 top-1/2 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-box bg-base-100 p-4 sm:p-6"
           }`}
         >
-          <header className="mb-4 flex items-start justify-between gap-4">
-            <Base.Title className="text-lg font-bold">{title}</Base.Title>
+          <header
+            className={`flex items-start justify-between gap-4 ${
+              sheet ? "border-t-4 border-b border-t-primary border-b-base-300 bg-base-100 px-4 py-3 sm:px-6" : "mb-4"
+            }`}
+          >
+            <Base.Title className={sheet ? "text-xl font-semibold" : "text-lg font-bold"}>{title}</Base.Title>
             {role === "dialog" && (
               <BaseDialog.Close className="btn btn-sm btn-ghost btn-square" aria-label="Close">
                 ✕
               </BaseDialog.Close>
             )}
           </header>
-          <div className={sheet ? "grow overflow-y-auto overflow-x-hidden px-1" : ""}>{children}</div>
-          {footer && <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>}
+          <div className={sheet ? "grow overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6" : ""}>{children}</div>
+          {footer && (
+            <div className={`flex flex-wrap justify-end gap-2 ${sheet ? "border-t border-base-300 bg-base-100 px-4 py-3 sm:px-6" : "mt-6"}`}>{footer}</div>
+          )}
           {nested}
         </Base.Popup>
       </Base.Portal>

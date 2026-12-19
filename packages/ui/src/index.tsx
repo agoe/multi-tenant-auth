@@ -8,6 +8,7 @@ export * from "./components/Button.tsx";
 export { DataTable, type Column } from "./components/DataTable.tsx";
 export { ConfirmDialog, ConfirmDiscard, Dialog } from "./components/Dialog.tsx";
 export { Menu, type MenuItem } from "./components/Menu.tsx";
+export { FormSection, Wide } from "./components/FormSection.tsx";
 export { Select, type SelectOption, type SelectProps } from "./components/Select.tsx";
 export { Tabs, type TabSpec } from "./components/Tabs.tsx";
 export { ToastProvider, useToast } from "./components/Toast.tsx";

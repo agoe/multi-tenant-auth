@@ -7,7 +7,7 @@ import { OrganizationSwitcher, PlatformBadge } from "@saas/ui";
 
 export function TopBar({ session, children }: { session: Session | null; children?: ReactNode }) {
   return (
-    <header className="navbar flex-wrap bg-base-100 shadow-sm gap-x-4 gap-y-1 px-4">
+    <header className="navbar flex-wrap bg-primary text-primary-content shadow-sm gap-x-4 gap-y-1 px-4">
       <div className="flex-1 flex items-center gap-4">
         <Link to="/" className="text-lg font-semibold">
           Demo
@@ -32,7 +32,7 @@ export function UserBar({ email }: { email: string }) {
       <span className="break-all">Signed in as {email}</span>
       <button
         type="button"
-        className="btn btn-sm btn-ghost"
+        className="btn btn-sm btn-ghost text-primary-content hover:bg-primary-content/15"
         onClick={async () => {
           await auth.signOut().catch(() => undefined);
           await navigate({ to: "/" });
@@ -64,7 +64,7 @@ export function OrganizationBar({
 
 /** Pages the user may open here; the server still authorizes every request. */
 export function OrganizationNav({ slug, permissions }: { slug: string; permissions: Permission }) {
-  const item = "rounded-field px-3 py-2 hover:bg-base-200 [&.active]:bg-base-200 [&.active]:font-semibold";
+  const item = "rounded-field px-3 py-2 hover:bg-base-200 [&.active]:bg-primary/10 [&.active]:text-primary [&.active]:font-semibold";
   return (
     <nav aria-label="Pages" className="flex flex-wrap gap-1 border-b border-base-300 px-4 py-1 bg-base-100">
       <Link to="/o/$slug" params={{ slug }} activeOptions={{ exact: true }} className={item}>

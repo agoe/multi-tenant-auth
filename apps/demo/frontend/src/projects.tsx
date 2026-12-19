@@ -23,6 +23,8 @@ import {
   TextAreaField,
   TextField,
   useToast,
+  FormSection,
+  Wide,
 } from "@saas/ui";
 import { labelOptions } from "./catalogue.ts";
 import { describeError, describeFieldError, staleVersionOf } from "./errors.ts";
@@ -339,15 +341,27 @@ export function ProjectSheet({
           }}
         >
           <ErrorSummary errors={errors} submitCount={submitCount} labels={LABELS} />
-          <fieldset disabled={!editable} className="grid gap-2">
-            {chooseCustomer && customerChoices && customerChoices.length > 0 && (
-              <SelectField<ProjectValues> name="customerId" label="Customer" options={customerChoices.map((c) => ({ value: c.id, label: c.name }))} placeholder="Choose a customer" />
-            )}
-            <TextField<ProjectValues> name="name" label="Name" autoComplete="off" />
-            <TextAreaField<ProjectValues> name="description" label="Description" />
-            <SelectField<ProjectValues> name="status" label="Status" options={statusOptions} />
-            <MoneyField<ProjectValues> name="budget" label="Budget (€)" hint="German format, e.g. 12.500,00" />
-            <SelectField<ProjectValues> name="labels" label="Labels" options={labelOptions} placeholder="Add labels" multiple />
+          <fieldset disabled={!editable} className="flex flex-col gap-4">
+            <FormSection title="Project">
+              {chooseCustomer && customerChoices && customerChoices.length > 0 && (
+                <Wide>
+                  <SelectField<ProjectValues> name="customerId" label="Customer" options={customerChoices.map((c) => ({ value: c.id, label: c.name }))} placeholder="Choose a customer" />
+                </Wide>
+              )}
+              <Wide>
+                <TextField<ProjectValues> name="name" label="Name" autoComplete="off" />
+              </Wide>
+              <Wide>
+                <TextAreaField<ProjectValues> name="description" label="Description" />
+              </Wide>
+            </FormSection>
+            <FormSection title="Planning">
+              <SelectField<ProjectValues> name="status" label="Status" options={statusOptions} />
+              <MoneyField<ProjectValues> name="budget" label="Budget (€)" hint="German format, e.g. 12.500,00" />
+              <Wide>
+                <SelectField<ProjectValues> name="labels" label="Labels" options={labelOptions} placeholder="Add labels" multiple />
+              </Wide>
+            </FormSection>
           </fieldset>
           <button type="submit" hidden tabIndex={-1} />
         </form>

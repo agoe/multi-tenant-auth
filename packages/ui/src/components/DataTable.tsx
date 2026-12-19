@@ -39,7 +39,7 @@ export function DataTable<T extends { id: string }, K extends string>({
     <div>
       {/* On narrow screens the table scrolls inside this region instead of widening the page; the
           region is focusable so keyboard users can scroll it too (WCAG 2.1.1). */}
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={caption}>
+      <div className="overflow-x-auto rounded-box border border-base-300 bg-base-100 shadow-xs" tabIndex={0} role="region" aria-label={caption}>
         <table className="table table-zebra" aria-busy={loading}>
           <caption className="sr-only">{caption}</caption>
           <thead>

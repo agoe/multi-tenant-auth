@@ -37,7 +37,7 @@ import { ConfirmDialog, OrganizationPicker, PlatformBadge, SignInForm } from "@s
 const rootRoute = createRootRoute({
   component: () => (
     <div className="min-h-screen bg-base-200">
-      <header className="navbar bg-base-100 shadow-sm px-4">
+      <header className="navbar bg-primary text-primary-content shadow-sm px-4">
         <h1 className="text-lg font-semibold">
           <Link to="/">Account</Link>
         </h1>

@@ -24,6 +24,8 @@ import {
   TextField,
   useToast,
   type Column,
+  FormSection,
+  Wide,
 } from "@saas/ui";
 import { industryOptions, labelOf } from "./catalogue.ts";
 import { describeError, describeFieldError, staleVersionOf } from "./errors.ts";
@@ -360,10 +362,14 @@ export function CustomerSheet({
           <Tabs label="Customer" tabs={tabs.map((t) => ({ ...t, errors: counts[t.id] }))} selected={tab} onSelect={setTab}>
             {(id) =>
               id === "general" ? (
-                <fieldset disabled={!editable} className="grid gap-2">
-                  <TextField<CustomerValues> name="name" label="Name" autoComplete="off" />
-                  <TextField<CustomerValues> name="email" label="Email" type="email" autoComplete="off" />
-                  <SelectField<CustomerValues> name="industry" label="Industry" options={industryOptions} placeholder="Choose an industry" />
+                <fieldset disabled={!editable}>
+                  <FormSection title="Company">
+                    <Wide>
+                      <TextField<CustomerValues> name="name" label="Name" autoComplete="off" />
+                    </Wide>
+                    <TextField<CustomerValues> name="email" label="Email" type="email" autoComplete="off" />
+                    <SelectField<CustomerValues> name="industry" label="Industry" options={industryOptions} placeholder="Choose an industry" />
+                  </FormSection>
                 </fieldset>
               ) : id === "contacts" ? (
                 <Contacts editable={editable} />
@@ -398,7 +404,7 @@ function Contacts({ editable }: { editable: boolean }) {
       {fields.length === 0 && <p className="text-base-content/80">No contacts yet.</p>}
       <ol className="flex flex-col gap-3" aria-label="Contacts">
         {fields.map((f, i) => (
-          <li key={f.id} className="rounded-box border border-base-300 p-3">
+          <li key={f.id} className="rounded-box border border-base-300 bg-base-100 p-3 shadow-xs">
             <div className="grid gap-2 sm:grid-cols-3">
               <TextField<CustomerValues> name={`contacts.${i}.name`} label={`Contact ${i + 1} name`} autoComplete="off" />
               <TextField<CustomerValues> name={`contacts.${i}.email`} label={`Contact ${i + 1} email`} type="email" autoComplete="off" />

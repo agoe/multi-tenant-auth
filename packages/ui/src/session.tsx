@@ -124,7 +124,7 @@ export function OrganizationSwitcher({
     <label className="flex items-center gap-2">
       <span className="text-sm">Organization</span>
       <select
-        className="select select-sm"
+        className="select select-sm text-base-content"
         value={current.slug}
         onChange={(e) => {
           const org = organizations.find((o) => o.slug === e.target.value);
