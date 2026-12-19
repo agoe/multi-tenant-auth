@@ -27,7 +27,7 @@ import {
 } from "@saas/ui";
 import { industryOptions, labelOf } from "./catalogue.ts";
 import { describeError, describeFieldError, staleVersionOf } from "./errors.ts";
-import { ConflictAlert, useLeaveGuard, useSingleFlight } from "./record-form.tsx";
+import { ConflictAlert, useFollowLoaded, useLeaveGuard, useSingleFlight } from "./record-form.tsx";
 import { ProjectTable } from "./projects.tsx";
 
 // --- List ----------------------------------------------------------------------------------------
@@ -231,6 +231,7 @@ export function CustomerSheet({
   // Read during render: React Hook Form only tracks the formState fields a render reads.
   const { isDirty, submitCount, errors } = formState;
   const guard = useLeaveGuard(() => form.formState.isDirty, path);
+  const reload = useFollowLoaded(form, customer?.version, () => valuesOf(customer), onReload);
   const counts = errorCountsByTab(errors, tabs);
 
   const showFirstTabWithErrors = () => {
@@ -260,7 +261,7 @@ export function CustomerSheet({
           : await api.create(input);
         setConflict(null);
         form.reset(v);
-        guard.allow();
+        if (!customer) guard.allow(); // creating navigates to the new record's URL
         toast("success", "Saved.");
         onSaved(saved, !customer);
       } catch (e) {
@@ -281,7 +282,7 @@ export function CustomerSheet({
       setBusy(true);
       try {
         await api.remove(customer.id, customer.version);
-        guard.allow();
+        guard.allow(); // closing after a delete must not ask
         setConfirmDelete(false);
         toast("success", `Deleted ${customer.name}.`);
         onDeleted();
@@ -301,12 +302,12 @@ export function CustomerSheet({
       footer={
         <>
           {deletable && (
-            <Button variant="danger" className="me-auto" disabled={busy} onClick={() => setConfirmDelete(true)}>
+            <Button variant="danger" className="me-auto" onClick={() => setConfirmDelete(true)}>
               Delete customer
             </Button>
           )}
           {editable && (
-            <Button variant="ghost" disabled={!isDirty || busy}
+            <Button variant="ghost" disabled={!isDirty}
               onClick={() => {
                 // The button disables itself: move the focus into the form, not to the page.
                 form.reset();
@@ -341,7 +342,7 @@ export function CustomerSheet({
           <Alert tone="error">{error}</Alert>
         </div>
       )}
-      {conflict && <ConflictAlert thing="customer" busy={busy} onOverwrite={() => void save(conflict)} onReload={onReload} />}
+      {conflict && <ConflictAlert thing="customer" busy={busy} onOverwrite={() => void save(conflict)} onReload={() => { setConflict(null); reload(); }} />}
       <FormProvider {...form}>
         <FieldIdPrefix value="customer">
         <form

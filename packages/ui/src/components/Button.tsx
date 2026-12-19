@@ -1,6 +1,6 @@
 // Buttons, badges, alerts and page states. Every look comes from semantic daisyUI tokens
 // (primary, error, base-*), so a new design changes the theme, not these components.
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 const variantClass: Record<ButtonVariant, string> = {
@@ -10,25 +10,48 @@ const variantClass: Record<ButtonVariant, string> = {
   ghost: "btn-ghost",
 };
 
+/** How long a request may take before its button shows a spinner (a quick save shows none). */
+const SPINNER_DELAY_MS = 300;
+
+/**
+ * While `busy`, the button refuses clicks and says so (aria-disabled) but keeps its look and the
+ * focus: a native disabled button changes colour and drops the focus, which flickers on a quick
+ * save. A spinner appears over the label only when the request takes longer, and the button keeps
+ * its width.
+ */
 export function Button({
   variant = "secondary",
   size = "md",
-  busy,
+  busy = false,
   className = "",
   children,
   type = "button",
+  onClick,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: "sm" | "md"; busy?: boolean }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) return setSlow(false);
+    const timer = setTimeout(() => setSlow(true), SPINNER_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [busy]);
   return (
     <button
       type={type}
-      className={`btn ${variantClass[variant]} ${size === "sm" ? "btn-sm" : ""} ${className}`}
+      className={`btn ${variantClass[variant]} ${size === "sm" ? "btn-sm" : ""} relative ${className}`}
       aria-busy={busy || undefined}
-      disabled={busy || rest.disabled}
+      aria-disabled={busy || undefined}
+      onClick={(event) => {
+        if (busy) {
+          event.preventDefault();
+          return;
+        }
+        onClick?.(event);
+      }}
       {...rest}
     >
-      {busy && <span className="loading loading-spinner loading-xs" aria-hidden="true" />}
-      {children}
+      {slow && <span className="loading loading-spinner loading-xs absolute" aria-hidden="true" />}
+      <span className={slow ? "invisible" : undefined}>{children}</span>
     </button>
   );
 }

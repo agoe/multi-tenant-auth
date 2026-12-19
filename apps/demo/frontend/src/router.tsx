@@ -393,8 +393,8 @@ function CustomerPage() {
   return (
     <>
       <CustomerSheet
-        // A new key after a reload or save resets the form to the loaded customer.
-        key={`${customer.id}:${customer.version}`}
+        // Keyed by record, not version: the sheet follows a reload without a remount.
+        key={customer.id}
         organization={organization}
         permissions={permissions}
         customer={customer}
@@ -505,7 +505,7 @@ function CustomerProjectPage() {
   }
   return (
     <ProjectSheet
-      key={`${project.id}:${project.version}`}
+      key={project.id}
       organization={organization}
       permissions={permissions}
       project={project}
@@ -673,7 +673,7 @@ function ProjectPage() {
   const slug = organization.slug;
   return (
     <ProjectSheet
-      key={`${project.id}:${project.version}`}
+      key={project.id}
       organization={organization}
       permissions={permissions}
       project={project}

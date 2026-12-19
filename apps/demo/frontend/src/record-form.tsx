@@ -1,6 +1,7 @@
 // What every record sheet needs: leaving a dirty form only after "Discard?", a stale-version
 // conflict that keeps the user's edits, and one submit at a time.
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import type { FieldValues, UseFormReturn } from "react-hook-form";
 import { useBlocker } from "@tanstack/react-router";
 import { Alert, Button, ConfirmDiscard } from "@saas/ui";
 
@@ -23,6 +24,31 @@ export function useLeaveGuard(isDirty: () => boolean, path: string): { dialog: R
     allow: () => {
       allowed.current = true;
     },
+  };
+}
+
+/**
+ * Keeps an open sheet in step with its record without remounting it (a remount rebuilds every
+ * widget and flickers). When the loaded version changes, a clean form takes the loaded values;
+ * a dirty one keeps the user's edits, unless they asked to reload (the conflict's "Discard my
+ * edits and reload"). Returns that reload request.
+ */
+export function useFollowLoaded<T extends FieldValues>(form: UseFormReturn<T>, version: string | undefined, values: () => T, reload: () => void): () => void {
+  const reloadRequested = useRef(false);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (reloadRequested.current || !form.formState.isDirty) form.reset(values());
+    reloadRequested.current = false;
+    // Only a new version matters; values() reads the record of the same render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
+  return () => {
+    reloadRequested.current = true;
+    reload();
   };
 }
 

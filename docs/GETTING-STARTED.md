@@ -296,7 +296,8 @@ sent when Spring serves the built frontend, so run the suite once against
 scripts, styles, fonts or images.
 
 Each run creates an organization `e2e-<time>` and two `e2e-*@example.test` users in your dev
-database. Sign-in is rate-limited to 3 per 10 seconds from one address, so some tests wait about
+database. The next run removes them first, with the customers named "E2E …"; run
+`scripts/e2e-clean.sh` alone to tidy up now, or set `E2E_KEEP=1` to keep a failed run's data. Sign-in is rate-limited to 3 per 10 seconds from one address, so some tests wait about
 10 seconds.
 
 `scripts/build.sh` builds everything as release does: frozen lockfiles, type checks, frontend

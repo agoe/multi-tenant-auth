@@ -1,7 +1,8 @@
 // P6 acceptance: the designed components in the demo and account apps. Keyboard use and focus,
 // strict dirty navigation, Undo, one request per double-click, field arrays with server errors
 // mapped to their fields and tabs, German money input, and axe on every page and sheet.
-// Runs as owner@example.test (owner of test-org) against the running stack, Vite or built.
+// Runs as owner@example.test (owner of test-org) against the running stack, Vite or built. Customers
+// it creates are named "E2E …"; scripts/e2e-clean.sh removes them before the next run.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { ACCOUNT, DEMO, SEED, signIn } from "./stack.ts";
@@ -80,7 +81,7 @@ test("customer sheet: keyboard, focus return, strict dirty navigation and Undo",
 });
 
 test("customer contacts: a field array, server errors on their field and tab, one request per double-click", async ({ page }) => {
-  const name = `Contacts ${run}`;
+  const name = `E2E Contacts ${run}`;
   await page.goto(`${ORG}/customers/new`);
   const sheet = page.getByRole("dialog", { name: "New customer" });
   await sheet.getByLabel("Name", { exact: true }).fill(name);
@@ -124,8 +125,43 @@ test("customer contacts: a field array, server errors on their field and tab, on
   await page.unroute("**/api/organizations/*/customers");
 });
 
+test("after a save the sheet stays open and guarded; a conflict can reload the other version", async ({ page }) => {
+  const name = `E2E Follow ${run}`;
+  await page.goto(`${ORG}/customers/new`);
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name });
+  await expect(sheet).toBeVisible();
+
+  // Save keeps the same sheet (no rebuild): the Save button is the same element afterwards.
+  const save = sheet.getByRole("button", { name: "Save", exact: true });
+  await save.evaluate((el) => ((window as unknown as { saveButton: Element }).saveButton = el));
+  await sheet.getByLabel("Email", { exact: true }).fill("follow@example.test");
+  await save.click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Undo changes" })).toBeDisabled();
+  expect(await page.evaluate(() => document.contains((window as unknown as { saveButton: Element }).saveButton))).toBe(true);
+  // ...and still asks before throwing away new edits.
+  await sheet.getByLabel("Email", { exact: true }).fill("again@example.test");
+  await page.keyboard.press("Escape");
+  await page.getByRole("alertdialog", { name: "Discard changes?" }).getByRole("button", { name: "Keep editing" }).click();
+
+  // Another tab saves first; this one reloads the other version instead of overwriting it.
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.getByLabel("Email", { exact: true }).fill("other@example.test");
+  await other.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(other.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await other.close();
+  await save.click();
+  await sheet.getByRole("button", { name: "Discard my edits and reload" }).click();
+  await expect(sheet.getByLabel("Email", { exact: true })).toHaveValue("other@example.test");
+  await expect(sheet.getByText(/Someone else changed this customer/)).toHaveCount(0);
+  await expect(sheet.getByRole("button", { name: "Undo changes" })).toBeDisabled();
+});
+
 test("project: German money input, labels, and the values after a reload", async ({ page }) => {
-  const customer = `Money ${run}`;
+  const customer = `E2E Money ${run}`;
   await page.goto(`${ORG}/customers/new`);
   await page.getByLabel("Name", { exact: true }).fill(customer);
   await page.getByRole("button", { name: "Create", exact: true }).click();
