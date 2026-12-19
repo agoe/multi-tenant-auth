@@ -242,7 +242,8 @@ test("projects: created from their customer, nested links fall back level by lev
   await expect(launch.getByRole("heading", { name: "Launch" })).toBeVisible();
   const projectId = new RegExp(`/customers/${customerId}/projects/([0-9a-f]{24})$`).exec(page.url())![1]!;
   await launch.getByRole("combobox", { name: "Status" }).click();
-  await launch.getByRole("option", { name: "Archived" }).click();
+  // Option lists open in a portal outside the sheet, tied to the combobox by aria-controls.
+  await page.getByRole("listbox", { name: "Status" }).getByRole("option", { name: "Archived" }).click();
   await launch.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
 

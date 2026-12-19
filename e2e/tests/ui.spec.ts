@@ -86,7 +86,7 @@ test("customer contacts: a field array, server errors on their field and tab, on
   const sheet = page.getByRole("dialog", { name: "New customer" });
   await sheet.getByLabel("Name", { exact: true }).fill(name);
   await sheet.getByRole("combobox", { name: "Industry" }).click();
-  await sheet.getByRole("option").first().click();
+  await page.getByRole("listbox", { name: "Industry" }).getByRole("option").first().click();
   await sheet.getByRole("tab", { name: "Contacts" }).click();
   await sheet.getByRole("button", { name: "Add contact" }).click();
   await expect(sheet.getByLabel("Contact 1 name")).toBeFocused();
@@ -174,7 +174,7 @@ test("project: German money input, labels, and the values after a reload", async
   await sheet.getByLabel("Budget (€)").blur();
   await expect(sheet.getByLabel("Budget (€)")).toHaveValue("12.500,50");
   await sheet.getByRole("combobox", { name: "Labels" }).click();
-  const labels = sheet.getByRole("listbox", { name: "Labels" });
+  const labels = page.getByRole("listbox", { name: "Labels" });
   await labels.getByRole("option", { name: /^Audit/ }).click();
   await labels.getByRole("option", { name: /^Urgent/ }).click();
   await page.keyboard.press("Escape");

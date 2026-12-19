@@ -2,15 +2,15 @@
 
 ## Where things stand (2026-12-19)
 
-P0 to P4 are merged on `main` (PRs 1 to 10). P5, the UI library evaluation, is done: the owner chose Preline 5.1 plugins behind typed React wrappers, with daisyUI and React Hook Form + Zod ([P5-UI-EVALUATION](P5-UI-EVALUATION.md)). P6, the designed components and the demo screens built on them, is in review ([below](#p6-designed-components-on-preline--in-review)).
+P0 to P4 are merged on `main` (PRs 1 to 10). P5, the UI library evaluation, is done: the owner chose Base UI behind our React wrappers, with daisyUI and React Hook Form + Zod, after first choosing Preline ([P5-UI-EVALUATION](P5-UI-EVALUATION.md)). P6, the designed components and the demo screens built on them, is in review ([below](#p6-designed-components--in-review)).
 
 What is built, in one place:
 - **Apps:** account app (sign-in, invitations, recovery, organizations, members, roles) and demo app (customers, projects), each a Spring Boot app serving its React SPA, behind nginx on `<app>.saas.localhost:8443`, sharing one Better Auth session cookie.
 - **Authorization:** every business request is one call to the auth service's `/internal/authorize`, answered from a cache that Postgres `LISTEN/NOTIFY` triggers keep exact (sign-out and role changes apply on the next request). SPAs start each page from one `GET /api/me`. See [AUTH-SERVICE](architecture/AUTH-SERVICE.md#authorization-cache).
 - **Tenant key:** the organization's immutable 4-character code (`ACME`; a letter first, then letters or digits) is the `org` column of business tables and names the organization in API paths (`/api/organizations/ACME/...`). Client URLs use the slug (`/o/acme/...`). See [MULTI-TENANCY](architecture/MULTI-TENANCY.md).
 - **Dev environment:** `scripts/dev-start.sh` (`--restart`, port checks, `dev.env` for ports, `DEV_LOG_SQL`/`DEV_LOG_AUTH`, `DEV_FRONTEND=built`, `DEV_EXTERNAL` for IntelliJ), `scripts/dev-stop.sh`, `scripts/test.sh`, `scripts/e2e.sh`. See [GETTING-STARTED](GETTING-STARTED.md).
-- **UI:** `packages/ui` holds the components (Preline behind React wrappers, daisyUI styling from theme tokens only, form helpers for React Hook Form + Zod); the demo app's `/catalogue` (dev build only) shows all of them. See [FRONTEND](architecture/FRONTEND.md#component-layer-p6).
-- **Tests:** auth service 92, Spring 72 (run with JDK 26's final-field deny and a German locale), Playwright 19 (including every page as every seeded role, keyboard and dirty-navigation checks, and axe on every page and sheet), against Vite and against the built frontend with the strict CSP.
+- **UI:** `packages/ui` holds the components (Base UI behind our React wrappers, daisyUI styling from theme tokens only, form helpers for React Hook Form + Zod); the demo app's `/catalogue` (dev build only) shows all of them. See [FRONTEND](architecture/FRONTEND.md#component-layer-p6).
+- **Tests:** auth service 92, Spring 72 (run with JDK 26's final-field deny and a German locale), Playwright 21 (including every page as every seeded role, keyboard and dirty-navigation checks, axe on every page and sheet, and a phone-sized touch run), against Vite and against the built frontend with the strict CSP.
 
 Open follow-ups are listed at the [end of this file](#open-follow-ups).
 
@@ -237,7 +237,7 @@ Also in this part: the dev nginx kept Vite's HMR WebSocket on the default 60 s r
 
 **After pulling:** throw away the demo data and migrate: `psql -d saas_dev -c "DROP TABLE IF EXISTS demo.project, demo.customer CASCADE"`, then `scripts/db-migrate.sh` (adds the codes and creates the new tables).
 
-## P6 Designed components on Preline — in review
+## P6 Designed components — in review
 
 **Owner decisions (2026-12-19):** Preline behind typed React wrappers (P5); the current look is not the final design, so components take their look from theme tokens only and a new design replaces the theme, not the components.
 
@@ -256,7 +256,9 @@ Also in this part: the dev nginx kept Vite's HMR WebSocket on the default 60 s r
 
 **After the owner's review (2026-12-19):** the footer buttons flickered after a save. Three causes, all fixed: sheets were keyed by record version, so every save rebuilt the whole sheet (now keyed by record; `useFollowLoaded` takes the loaded values into a clean form, and "Discard my edits and reload" into a dirty one); a busy save disabled the other footer buttons (no longer); and a busy button turned grey and dropped the focus (it now refuses clicks with `aria-disabled`, keeps its look and focus, and shows a spinner only after 300 ms, without changing width). The e2e runs left their `e2e-*` organizations and users behind (95 by then): `scripts/e2e-clean.sh` removes them, and `scripts/e2e.sh` runs it before every run (`E2E_KEEP=1` keeps them). Playwright 19/19 on Vite and on the built frontend.
 
-**Bundle:** demo app 188 kB gzip JavaScript (Vite warns about the 633 kB raw chunk; route-level splitting can come with the designed app).
+**Switched to Base UI (owner, 2026-12-19):** after the review the owner replaced Preline with Base UI (`@base-ui/react` 1.9.0, not 1.10.0: that release was under a day old and pnpm's minimum release age refuses it). Select and multi-select (`Combobox`), dialogs and sheets (`Dialog`, `AlertDialog`), tabs, menu and tooltip are rewritten on it with the same props, so no screen changed its use of them; `preline.ts` and the five Preline plugins are removed (`spikes/b-preline` stays as the P5 record). API source: the docs shipped in the pinned package (`node_modules/@base-ui/react/docs`). Found and fixed while switching: a nested project sheet beside the customer sheet made the two modal dialogs hide each other from assistive technology (now passed as `nested` into the parent sheet); on a phone, the top bar and the customers table made the page scroll sideways by 92 px (top bar wraps; the table scrolls in its own focusable region). New `mobile.spec.ts` in a `mobile` Playwright project (Pixel 7: touch, 412 px). Playwright 21/21 against Vite and 21/21 against the built frontend under the strict CSP; `scripts/test.sh` again: auth service 92/92, Spring 72/72.
+
+**Bundle:** demo app 197 kB gzip JavaScript with Base UI (188 kB with Preline); account app 118 kB. Earlier figure: demo app 188 kB gzip JavaScript (Vite warns about the 633 kB raw chunk; route-level splitting can come with the designed app).
 
 **Not done (deferred):** Lucide icons (the final design picks the icon set); the members and roles pages are restyled but still call Better Auth directly (follow-up below); a manual screen-reader check (VoiceOver or NVDA) needs a person.
 

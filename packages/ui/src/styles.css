@@ -1,19 +1,14 @@
-/* The shared stylesheet: Tailwind, daisyUI and the Preline plugins' state variants.
+/* The shared stylesheet: Tailwind and daisyUI. Base UI parts are styled through their data-*
+   state attributes.
    Apps import it as "@saas/ui/styles.css" and add their own @source lines.
    The look is the theme below; a new design replaces the theme tokens, not the components. */
 @import "tailwindcss";
 @source "./";
-@source "../node_modules/@preline/*/non-auto.mjs";
 
 @plugin "daisyui" {
   themes: light --default, dark --prefersdark;
 }
 
-@import "@preline/select/variants.css";
-@import "@preline/overlay/variants.css";
-@import "@preline/dropdown/variants.css";
-@import "@preline/tabs/variants.css";
-@import "@preline/tooltip/variants.css";
 
 /* daisyUI's default light theme fails WCAG AA contrast (axe) for the error colour, inactive tabs
    and group titles. Adjusted once here (P5 finding). */

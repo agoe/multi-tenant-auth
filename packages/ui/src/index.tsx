@@ -1,6 +1,8 @@
-// @saas/ui: the components every app shares. Behaviour of selects, dialogs, menus, tabs and
-// tooltips comes from Preline plugins behind typed wrappers (P5 decision); the look comes only
-// from semantic daisyUI theme tokens, so a new design replaces the theme, not the components.
+// @saas/ui: the components every app shares. Behaviour, keyboard handling and ARIA of selects,
+// dialogs, menus, tabs and tooltips come from Base UI (owner decision 2026-12-19, replacing
+// Preline); the look comes only from semantic daisyUI theme tokens, so a new design replaces the
+// theme, not the components.
+export { UiProvider } from "./components/UiProvider.tsx";
 export * from "./session.tsx";
 export * from "./components/Button.tsx";
 export { DataTable, type Column } from "./components/DataTable.tsx";

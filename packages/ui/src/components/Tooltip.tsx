@@ -1,38 +1,17 @@
-// Tooltip on Preline's HSTooltip, behind a typed React wrapper. Shows on hover and focus;
-// Preline positions it with Floating UI.
-import { cloneElement, useId, useRef, type ReactElement } from "react";
-import { HSTooltip, usePreline } from "./preline.ts";
+// Tooltip on Base UI's Tooltip: shows on hover and keyboard focus, closes on Escape (WCAG 1.4.13),
+// and stays off on touch devices (Base UI), so it may only repeat what is visible anyway.
+import type { ReactElement } from "react";
+import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
 
 export function Tooltip({ text, children }: { text: string; children: ReactElement<Record<string, unknown>> }) {
-  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const root = useRef<HTMLSpanElement>(null);
-  const tooltip = useRef<HSTooltip | null>(null);
-  usePreline(
-    () => new HSTooltip(root.current!),
-    (instance) => {
-      tooltip.current = instance;
-    },
-  );
   return (
-    <span
-      ref={root}
-      className="hs-tooltip inline-flex [--placement:top]"
-      // WCAG 1.4.13: a tooltip must be dismissable without moving focus. HSTooltip does not close on Escape.
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && root.current?.classList.contains("show")) {
-          e.stopPropagation();
-          tooltip.current?.hide();
-        }
-      }}
-    >
-      {cloneElement(children, { className: `${String(children.props.className ?? "")} hs-tooltip-toggle`, "aria-describedby": id })}
-      <span
-        id={id}
-        role="tooltip"
-        className="hs-tooltip-content invisible absolute z-50 max-w-xs rounded bg-neutral px-2 py-1 text-sm text-neutral-content opacity-0 transition-opacity hs-tooltip-shown:visible hs-tooltip-shown:opacity-100"
-      >
-        {text}
-      </span>
-    </span>
+    <BaseTooltip.Root>
+      <BaseTooltip.Trigger render={children} />
+      <BaseTooltip.Portal>
+        <BaseTooltip.Positioner sideOffset={6} className="z-[90]">
+          <BaseTooltip.Popup className="max-w-xs rounded bg-neutral px-2 py-1 text-sm text-neutral-content">{text}</BaseTooltip.Popup>
+        </BaseTooltip.Positioner>
+      </BaseTooltip.Portal>
+    </BaseTooltip.Root>
   );
 }

@@ -1,12 +1,14 @@
-// Modal dialog and side sheet on Preline's HSOverlay, behind a typed React wrapper.
-// HSOverlay is a <div> overlay (not the native <dialog>): no top layer and no inert background.
-// It traps Tab and closes on Escape through Preline's global keyboard manager.
-import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { HSOverlay, usePreline } from "./preline.ts";
+// Modal dialog and side sheet on Base UI's Dialog (alert dialogs on AlertDialog): focus trap,
+// inert background, scroll lock, Escape and outside press, focus return, and nested dialogs are
+// Base UI's. The dialog is open while it is mounted; closing is the owner's decision
+// (onRequestClose), so a dirty form can ask first. The look is daisyUI tokens only.
+import { useRef, type ReactNode, type RefObject } from "react";
+import { AlertDialog } from "@base-ui/react/alert-dialog";
+import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 
 interface Props {
   title: string;
-  /** Asked to close (Escape, close button, backdrop). The owner decides, e.g. after a dirty-guard. */
+  /** Asked to close (Escape, close button, outside press). The owner decides, e.g. after a dirty-guard. */
   onRequestClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -14,89 +16,57 @@ interface Props {
   role?: "dialog" | "alertdialog";
   /** Where focus returns on close; default: the element focused when the dialog opened. */
   returnFocus?: HTMLElement | null;
+  /** Focused when the dialog opens; default: the first focusable element. */
+  initialFocus?: RefObject<HTMLElement | null>;
+  /**
+   * A dialog that opens on top of this one, such as a child route's sheet. It must render inside
+   * this popup: Base UI only stacks modal dialogs that are nested in React, and two sibling
+   * modals would each hide the other from assistive technology.
+   */
+  nested?: ReactNode;
 }
 
-export function Dialog({ title, onRequestClose, children, footer, variant = "modal", role = "dialog", returnFocus }: Props) {
-  const ref = useRef<HTMLDivElement>(null);
-  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const titleId = `${id}-title`;
+export function Dialog({ title, onRequestClose, children, footer, variant = "modal", role = "dialog", returnFocus, initialFocus, nested }: Props) {
   const onClose = useRef(onRequestClose);
   onClose.current = onRequestClose;
-
-  // Focus returns here on close, also when React unmounts the dialog.
-  useLayoutEffect(() => {
-    const opener = returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    return () => {
-      queueMicrotask(() => {
-        if (opener?.isConnected) opener.focus();
-      });
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per dialog
-  }, []);
-  usePreline(
-    () =>
-      new HSOverlay(ref.current!, {
-        // Sheets stack; Preline's default closes the open overlay before opening the next.
-        isClosePrev: false,
-        backdropClasses: "fixed inset-0 bg-black/40",
-      }),
-    (overlay) => {
-      const el = ref.current!;
-      overlay.open();
-      // Preline marks the open overlay with aria-overlay, which is not an ARIA attribute (axe: serious).
-      el.removeAttribute("aria-overlay");
-      // Preline focuses the overlay itself after a 50 ms timer; the marked element gets focus after it.
-      const focusTimer = setTimeout(() => el.querySelector<HTMLElement>("[data-autofocus]")?.focus(), 60);
-      return () => {
-        clearTimeout(focusTimer);
-        // close() animates and restores focus to its own opener later. React removes the element
-        // now, so the overlay is closed at once (backdrop, body scroll lock) and focus is ours.
-        overlay.close(true);
-      };
-    },
-  );
-
-  // data-hs-overlay-keyboard="false" stops Preline from closing on Escape by itself, so the owner
-  // can ask first (dirty-guard). React's listener runs before Preline's document listener.
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented) return;
-    // An open Preline select or menu inside the dialog closes first. Preline handles its Escape in a
-    // document listener, which runs after this React handler, so the dialog has to ask the DOM.
-    const target = e.target as HTMLElement;
-    if (target.closest(".hs-select")?.querySelector("[data-hs-select-dropdown]:not(.hidden)")) return;
-    if (target.closest(".hs-dropdown.open")) return;
-    e.stopPropagation();
-    onClose.current();
-  };
-
+  // Focus goes back to the element that was focused when the dialog opened, also when the owner
+  // closes it by navigating (the dialog unmounts instead of animating out).
+  const opener = useRef<HTMLElement | null>(returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null));
+  const Base = role === "alertdialog" ? AlertDialog : BaseDialog;
   const sheet = variant === "sheet";
   return (
-    <div
-      ref={ref}
-      id={id}
-      role={role}
-      aria-modal="true"
-      aria-labelledby={titleId}
-      tabIndex={-1}
-      data-hs-overlay-keyboard="false"
-      onKeyDown={onKeyDown}
-      className={`hs-overlay hidden fixed inset-0 z-[80] flex pointer-events-none ${sheet ? "justify-end" : "items-center justify-center"}`}
+    <Base.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose.current();
+      }}
     >
-      <div
-        className={`pointer-events-auto flex flex-col bg-base-100 p-6 shadow-xl ${sheet ? "h-full w-full max-w-2xl" : "m-4 w-full max-w-lg rounded-box"}`}
-      >
-        <header className="flex items-start justify-between gap-4 mb-4">
-          <h2 id={titleId} className="text-lg font-bold">
-            {title}
-          </h2>
-          <button type="button" className="btn btn-sm btn-ghost btn-square" aria-label="Close" onClick={() => onClose.current()}>
-            ✕
-          </button>
-        </header>
-        <div className={sheet ? "grow overflow-y-auto overflow-x-hidden px-1" : ""}>{children}</div>
-        {footer && <div className="mt-6 flex justify-end gap-2">{footer}</div>}
-      </div>
-    </div>
+      <Base.Portal>
+        <Base.Backdrop className="fixed inset-0 z-[80] bg-black/40" />
+        <Base.Popup
+          initialFocus={initialFocus}
+          finalFocus={opener}
+          className={`fixed z-[80] flex flex-col bg-base-100 p-4 shadow-xl outline-none sm:p-6 ${
+            sheet
+              ? // A full-screen page on phones, a side sheet from sm up.
+                "inset-0 sm:inset-y-0 sm:start-auto sm:end-0 sm:w-full sm:max-w-2xl"
+              : "start-1/2 top-1/2 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-box"
+          }`}
+        >
+          <header className="mb-4 flex items-start justify-between gap-4">
+            <Base.Title className="text-lg font-bold">{title}</Base.Title>
+            {role === "dialog" && (
+              <BaseDialog.Close className="btn btn-sm btn-ghost btn-square" aria-label="Close">
+                ✕
+              </BaseDialog.Close>
+            )}
+          </header>
+          <div className={sheet ? "grow overflow-y-auto overflow-x-hidden px-1" : ""}>{children}</div>
+          {footer && <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>}
+          {nested}
+        </Base.Popup>
+      </Base.Portal>
+    </Base.Root>
   );
 }
 
@@ -120,17 +90,19 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const cancel = useRef<HTMLButtonElement>(null);
   return (
     <Dialog
       title={title}
       role="alertdialog"
       onRequestClose={onCancel}
+      initialFocus={cancel}
       footer={
         <>
-          <button type="button" className="btn" data-autofocus onClick={onCancel}>
+          <button ref={cancel} type="button" className="btn" onClick={onCancel}>
             {cancelLabel}
           </button>
-          <button type="button" className={`btn ${danger ? "btn-error" : "btn-primary"}`} disabled={busy} onClick={onConfirm}>
+          <button type="button" className={`btn ${danger ? "btn-error" : "btn-primary"}`} aria-disabled={busy || undefined} onClick={() => !busy && onConfirm()}>
             {confirmLabel}
           </button>
         </>

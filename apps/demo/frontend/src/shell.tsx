@@ -7,7 +7,7 @@ import { OrganizationSwitcher, PlatformBadge } from "@saas/ui";
 
 export function TopBar({ session, children }: { session: Session | null; children?: ReactNode }) {
   return (
-    <header className="navbar bg-base-100 shadow-sm gap-4 px-4">
+    <header className="navbar flex-wrap bg-base-100 shadow-sm gap-x-4 gap-y-1 px-4">
       <div className="flex-1 flex items-center gap-4">
         <Link to="/" className="text-lg font-semibold">
           Demo
@@ -15,7 +15,7 @@ export function TopBar({ session, children }: { session: Session | null; childre
         {children}
       </div>
       {session && (
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <PlatformBadge role={platformRoleOf(session)} />
           <UserBar email={session.user.email} />
         </div>
@@ -28,8 +28,8 @@ export function UserBar({ email }: { email: string }) {
   const router = useRouter();
   const navigate = useNavigate();
   return (
-    <p className="flex items-center gap-2 text-sm">
-      <span>Signed in as {email}</span>
+    <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+      <span className="break-all">Signed in as {email}</span>
       <button
         type="button"
         className="btn btn-sm btn-ghost"

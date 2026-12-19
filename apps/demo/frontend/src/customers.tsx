@@ -192,12 +192,15 @@ export function CustomerSheet({
   onReload,
   onOpenProject,
   onNewProject,
+  nested,
 }: {
   organization: Organization;
   permissions: Permission;
   customer?: Customer;
   /** The customer's projects, when the user may read projects. */
   projects: { items: Project[]; total: number } | { error: string } | null;
+  /** The project sheet of a child route; rendered inside this sheet so the dialogs stack. */
+  nested?: ReactNode;
   path: string;
   notice?: string;
   onClose: () => void;
@@ -299,6 +302,7 @@ export function CustomerSheet({
       variant="sheet"
       title={customer ? customer.name : "New customer"}
       onRequestClose={onClose}
+      nested={nested}
       footer={
         <>
           {deletable && (

@@ -56,7 +56,7 @@ flowchart TD
 | Service-to-service authentication | P1 | Static bearer token read from a secret file, required on `/internal/*`, plus network isolation. mTLS later if needed. |
 | Frontend router | P1 | Lightweight router with typed params, picked when the minimal shell is built. |
 | Role-management policy | P2 | Only owners manage roles initially; admins manage members. |
-| Component behaviour: own React components on daisyUI, or Preline | P5 | Open. Evaluated against recorded criteria (see Frontend); owner decides. |
+| Component behaviour: own React components on daisyUI, or a behaviour library | P5 | Decided 2026-12-19: Base UI behind our wrappers, daisyUI styling (Preline was chosen first and replaced). |
 | Form library | P5 | React Hook Form + Zod vs TanStack Form, in the same evaluation. |
 | Email provider | After P8 | Mail sink only in the prototype. |
 | RLS | After P4 | Evaluate as defence in depth once scoped repositories pass tests. |

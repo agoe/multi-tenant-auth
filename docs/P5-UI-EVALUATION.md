@@ -1,6 +1,6 @@
 # P5 result: UI component layer and form library
 
-Status: evaluated 2026-12-19. **Owner's decision (2026-12-19): variant B, Preline behind typed React wrappers**, against the recommendation below. The question and criteria are in [FRONTEND](architecture/FRONTEND.md#component-layer-open-evaluation-p5); the code is in [`spikes/`](../spikes/README.md).
+Status: evaluated 2026-12-19. **Owner's decision (2026-12-19): variant B, Preline behind typed React wrappers**, against the recommendation below. **Revised the same day: Base UI replaces Preline** (see [Revision](#revision-base-ui-2026-12-19)). The question and criteria are in [FRONTEND](architecture/FRONTEND.md#component-layer-open-evaluation-p5); the code is in [`spikes/`](../spikes/README.md).
 
 ## Recommendation
 **Variant A: daisyUI + our own React components, with React Hook Form + Zod.**
@@ -63,3 +63,8 @@ The customer editor was built twice on variant A (`VITE_FORM=tanstack` builds th
 
 ## Decision
 The owner chose variant B on 2026-12-19. P6 moves the wrappers from `spikes/b-preline/src/ui` (with `preline.ts`, the table and the toast) into `packages/ui`, keeps every workaround and its comment, and keeps the two known gaps listed until Preline fixes them. Forms stay on React Hook Form + Zod. The Preline licence text goes into the shipped apps' third-party notices.
+
+## Revision: Base UI (2026-12-19)
+After P6 was built on Preline, the owner asked why the workarounds were fragile and which alternatives meet their requirements: keyboard accessibility compliant with the EAA and BFSG (EN 301 549, i.e. WCAG 2.1 AA), mobile and touch support, a decent look, and a small footprint because of supply-chain risk. Candidates weighed: React Aria Components (strongest on accessibility and mobile screen readers, about 12 packages), Base UI (about 8 packages), Radix (a package per widget), and own components on native `<dialog>`. The owner chose **Base UI** (`@base-ui/react`, pinned at 1.9.0) on 2026-12-19, keeping our own sortable table and `Intl` number formatting. shadcn components are copied in only where they give a big benefit; no date picker library for now.
+
+Result in P6 (`packages/ui`): select, multi-select with chips and groups, dialog and stacked sheets, confirm dialogs, tabs, action menu and tooltip are Base UI parts styled with daisyUI tokens. `preline.ts` and its workarounds are gone, along with both open accessibility gaps (the search field now is the combobox; groups have their group role). The five wrappers shrank from about 610 lines (with workarounds) to 414. Runtime packages: `@base-ui/react` plus `@base-ui/utils`, Floating UI (2), `use-sync-external-store` and `@babel/runtime`, replacing the 5 Preline plugins and their Floating UI copy. Demo bundle: 197 kB gzip JavaScript (188 kB with Preline).

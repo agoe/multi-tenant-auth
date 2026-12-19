@@ -414,8 +414,8 @@ function CustomerPage() {
           </Link>
         )}
         onNewProject={() => void navigate({ to: "/o/$slug/customers/$customerId/projects/new", params: { slug, customerId: customer.id }, search: (prev) => ({ ...prev, notice: undefined }) })}
+        nested={<Outlet />}
       />
-      <Outlet />
     </>
   );
 }

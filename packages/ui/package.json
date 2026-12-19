@@ -10,17 +10,13 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
+    "daisyui": "5.8.3",
     "react": "19.3.1",
     "react-hook-form": "7.94.0",
-    "tailwindcss": "4.3.5",
-    "daisyui": "5.8.3"
+    "tailwindcss": "4.3.5"
   },
   "dependencies": {
-    "@preline/dropdown": "5.1.0",
-    "@preline/overlay": "5.1.0",
-    "@preline/select": "5.1.0",
-    "@preline/tabs": "5.1.0",
-    "@preline/tooltip": "5.1.0",
+    "@base-ui/react": "1.9.0",
     "@saas/api-client": "workspace:*"
   },
   "devDependencies": {

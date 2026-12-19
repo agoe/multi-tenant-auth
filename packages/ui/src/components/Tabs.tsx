@@ -1,8 +1,7 @@
-// Tabs on Preline's HSTabs, behind a typed React wrapper. The plugin owns the active tab's
-// classes and aria-selected after mount; React renders the initial state and follows the
-// plugin's change event. A selection from outside (first tab with an error) goes through HSTabs.open.
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { HSTabs, usePreline } from "./preline.ts";
+// Tabs on Base UI's Tabs: roles, arrow keys, Home/End and focus are Base UI's. Every panel stays
+// mounted (hidden when inactive), so form fields on other tabs keep their values and errors.
+import type { ReactNode } from "react";
+import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 
 export interface TabSpec<T extends string> {
   id: T;
@@ -23,42 +22,11 @@ export function Tabs<T extends string>({
   label: string;
   children: (id: T) => ReactNode;
 }) {
-  const base = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const list = useRef<HTMLDivElement>(null);
-  const [initial] = useState(selected);
-  const onSelectRef = useRef(onSelect);
-  onSelectRef.current = onSelect;
-
-  usePreline(
-    () => new HSTabs(list.current!),
-    () => {
-      const el = list.current!;
-      const onChange = (e: Event) => onSelectRef.current((e.target as HTMLElement).dataset.tabId as T);
-      el.addEventListener("change.hs.tab", onChange);
-      return () => el.removeEventListener("change.hs.tab", onChange);
-    },
-  );
-
-  useLayoutEffect(() => {
-    const button = list.current?.querySelector<HTMLElement>(`[data-tab-id="${selected}"]`);
-    if (button && !button.classList.contains("active")) HSTabs.open(button);
-  }, [selected]);
-
   return (
-    <div>
-      <div ref={list} role="tablist" aria-label={label} className="tabs tabs-border">
+    <BaseTabs.Root value={selected} onValueChange={(value) => onSelect(value as T)}>
+      <BaseTabs.List aria-label={label} className="tabs tabs-border">
         {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            id={`${base}-tab-${t.id}`}
-            data-tab-id={t.id}
-            data-hs-tab={`#${base}-panel-${t.id}`}
-            aria-selected={t.id === initial ? "true" : "false"}
-            aria-controls={`${base}-panel-${t.id}`}
-            className={`tab gap-2 hs-tab-active:tab-active ${t.id === initial ? "active" : ""}`}
-          >
+          <BaseTabs.Tab key={t.id} value={t.id} className="tab gap-2 data-[active]:tab-active">
             {t.label}
             {t.errors ? (
               <span className="badge badge-error badge-sm">
@@ -66,21 +34,14 @@ export function Tabs<T extends string>({
                 <span className="sr-only">{t.errors === 1 ? " error" : " errors"}</span>
               </span>
             ) : null}
-          </button>
+          </BaseTabs.Tab>
         ))}
-      </div>
+      </BaseTabs.List>
       {tabs.map((t) => (
-        <div
-          key={t.id}
-          role="tabpanel"
-          id={`${base}-panel-${t.id}`}
-          aria-labelledby={`${base}-tab-${t.id}`}
-          tabIndex={0}
-          className={`pt-4 ${t.id === initial ? "" : "hidden"}`}
-        >
+        <BaseTabs.Panel key={t.id} value={t.id} keepMounted className="pt-4 data-[hidden]:hidden">
           {children(t.id)}
-        </div>
+        </BaseTabs.Panel>
       ))}
-    </div>
+    </BaseTabs.Root>
   );
 }
