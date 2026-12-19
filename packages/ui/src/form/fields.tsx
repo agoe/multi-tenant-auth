@@ -1,12 +1,25 @@
 // Form fields bound to React Hook Form, with inline errors, aria-invalid and an id the error
 // summary can link to. Styling comes from daisyUI tokens only.
 import { Controller, get, useFormContext, type FieldErrors, type FieldPath, type FieldValues } from "react-hook-form";
-import { useEffect, useState, type ReactNode, type Ref } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode, type Ref } from "react";
 import { Select, type SelectOption } from "../components/Select.tsx";
 import { formatMoney, parseMoney } from "./money.ts";
 
-/** The DOM id of a form field: the error summary links here. "contacts.0.email" → "field-contacts-0-email". */
-export const fieldId = (name: string) => `field-${name.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+/**
+ * The DOM id of a form field: the error summary links here. With the form prefix "customer",
+ * "contacts.0.email" → "customer-contacts-0-email". Each form on screen (stacked sheets) needs its
+ * own prefix, or two fields share an id and a label points at the wrong one.
+ */
+export const fieldId = (name: string, prefix = "field") => `${prefix}-${name.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+
+const FieldPrefix = createContext("field");
+/** Gives the fields inside a form their id prefix. */
+export const FieldIdPrefix = FieldPrefix.Provider;
+/** fieldId with the surrounding form's prefix. */
+export function useFieldId() {
+  const prefix = useContext(FieldPrefix);
+  return (name: string) => fieldId(name, prefix);
+}
 
 /** The error message for a field, if any. */
 export function errorOf(errors: FieldErrors, name: string): string | undefined {
@@ -15,7 +28,7 @@ export function errorOf(errors: FieldErrors, name: string): string | undefined {
 }
 
 function FieldShell({ name, label, hint, error, children, srOnlyLabel }: { name: string; label: string; hint?: string; error?: string; children: ReactNode; srOnlyLabel?: boolean }) {
-  const id = fieldId(name);
+  const id = useFieldId()(name);
   return (
     <div className="fieldset">
       <label className={srOnlyLabel ? "sr-only" : "fieldset-legend"} htmlFor={id}>
@@ -59,7 +72,7 @@ export function TextField<T extends FieldValues>({
 }) {
   const { register, formState } = useFormContext<T>();
   const error = errorOf(formState.errors, name);
-  const id = fieldId(name);
+  const id = useFieldId()(name);
   return (
     <FieldShell name={name} label={label} hint={hint} error={error} srOnlyLabel={srOnlyLabel}>
       <input
@@ -80,7 +93,7 @@ export function TextField<T extends FieldValues>({
 export function TextAreaField<T extends FieldValues>({ name, label, hint, rows = 3 }: { name: FieldPath<T>; label: string; hint?: string; rows?: number }) {
   const { register, formState } = useFormContext<T>();
   const error = errorOf(formState.errors, name);
-  const id = fieldId(name);
+  const id = useFieldId()(name);
   return (
     <FieldShell name={name} label={label} hint={hint} error={error}>
       <textarea id={id} rows={rows} className={`textarea w-full ${error ? "textarea-error" : ""}`} aria-invalid={error ? true : undefined} aria-describedby={describedBy(id, error, hint)} {...register(name)} />
@@ -94,7 +107,7 @@ export function TextAreaField<T extends FieldValues>({ name, label, hint, rows =
  */
 export function MoneyField<T extends FieldValues>({ name, label, hint }: { name: FieldPath<T>; label: string; hint?: string }) {
   const { control } = useFormContext<T>();
-  const id = fieldId(name);
+  const id = useFieldId()(name);
   return (
     <Controller
       control={control}
@@ -125,15 +138,16 @@ export function SelectField<T extends FieldValues>({
   multiple?: boolean;
 }) {
   const { control } = useFormContext<T>();
+  const id = useFieldId()(name);
   return (
     <Controller
       control={control}
       name={name}
       render={({ field, fieldState }) =>
         multiple ? (
-          <Select multiple id={fieldId(name)} label={label} options={options} value={(field.value as string[]) ?? []} onChange={field.onChange} onBlur={field.onBlur} error={fieldState.error?.message} placeholder={placeholder} />
+          <Select multiple id={id} label={label} options={options} value={(field.value as string[]) ?? []} onChange={field.onChange} onBlur={field.onBlur} error={fieldState.error?.message} placeholder={placeholder} />
         ) : (
-          <Select id={fieldId(name)} label={label} options={options} value={(field.value as string) ?? ""} onChange={field.onChange} onBlur={field.onBlur} error={fieldState.error?.message} placeholder={placeholder} />
+          <Select id={id} label={label} options={options} value={(field.value as string) ?? ""} onChange={field.onChange} onBlur={field.onBlur} error={fieldState.error?.message} placeholder={placeholder} />
         )
       }
     />

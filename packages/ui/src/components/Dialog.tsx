@@ -93,7 +93,7 @@ export function Dialog({ title, onRequestClose, children, footer, variant = "mod
             ✕
           </button>
         </header>
-        <div className={sheet ? "grow overflow-y-auto" : ""}>{children}</div>
+        <div className={sheet ? "grow overflow-y-auto overflow-x-hidden px-1" : ""}>{children}</div>
         {footer && <div className="mt-6 flex justify-end gap-2">{footer}</div>}
       </div>
     </div>

@@ -187,9 +187,6 @@ importers:
 
   apps/account/frontend:
     dependencies:
-      '@hookform/resolvers':
-        specifier: 7.0.22
-        version: 7.0.22(@standard-schema/spec@1.1.0)(react-hook-form@7.94.0(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
       '@saas/api-client':
         specifier: workspace:*
         version: link:../../../packages/api-client
@@ -208,9 +205,6 @@ importers:
       react-hook-form:
         specifier: 7.94.0
         version: 7.94.0(@types/react@19.3.4)(react@19.3.1)
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
     devDependencies:
       '@tailwindcss/vite':
         specifier: 4.3.5
@@ -316,6 +310,9 @@ importers:
 
   e2e:
     devDependencies:
+      '@axe-core/playwright':
+        specifier: 4.14.1
+        version: 4.14.1(playwright-core@1.66.0)
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0

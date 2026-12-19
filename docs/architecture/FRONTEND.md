@@ -18,7 +18,17 @@ apps/<app>/frontend/src/
   features/projects/
   routes/       # /o/{slug}/... client routes, URL-driven nested state
 ```
-P1 built minimal unstyled shells: the account app (sign up, verification landing, sign in, forgot/reset password, create organization) and the demo app (own sign-in, organizations, ping, sign out), on the shared `packages/api-client`. P2 moved both apps to TanStack Router: tenant routes `/o/$slug/...`, the organization picker and switcher (`packages/ui`), the invitation page `/invite/$invitationId` and the members page `/o/$slug/members` in the account app; sign-up and the verification landing are gone (invite-only, [ACCOUNTS-AND-TENANTS](ACCOUNTS-AND-TENANTS.md)). Styling and widget libraries wait for the P5 evaluation.
+P1 built minimal unstyled shells: the account app (sign up, verification landing, sign in, forgot/reset password, create organization) and the demo app (own sign-in, organizations, ping, sign out), on the shared `packages/api-client`. P2 moved both apps to TanStack Router: tenant routes `/o/$slug/...`, the organization picker and switcher (`packages/ui`), the invitation page `/invite/$invitationId` and the members page `/o/$slug/members` in the account app; sign-up and the verification landing are gone (invite-only, [ACCOUNTS-AND-TENANTS](ACCOUNTS-AND-TENANTS.md)). P6 added the component layer below and rebuilt the demo screens on it.
+
+## Component layer (P6)
+`packages/ui` is shared by both apps; each app's `src/main.css` imports `@saas/ui/styles.css`.
+
+- **Look:** daisyUI 5 classes and theme tokens only (`packages/ui/src/styles.css`). No component hard-codes colours, sizes or fonts beyond Tailwind utilities on those tokens, so the final design replaces the theme, not the components (owner, 2026-12-19). Components accept `className` for layout.
+- **Behaviour:** Preline 5.1 plugins (select, overlay, tabs, dropdown, tooltip), each behind a typed React wrapper. `components/preline.ts` holds the workarounds found in P5 (StrictMode double mount, cleanup, focus, ARIA fixes). Apps never touch Preline directly.
+- **Forms:** React Hook Form + Zod. Fields (`TextField`, `TextAreaField`, `SelectField`, `MoneyField`) read their errors from the form context; `ErrorSummary` appears after a failed submit, takes the focus and links to the fields; `applyServerErrors` maps a 422 (`errors` keyed by field path, e.g. `contacts.1.email`) onto the fields. Wrap each form in `FieldIdPrefix` with its own prefix: stacked sheets show two forms at once. Save through `handleSubmit` (it counts the attempt, so the summary shows), with `shouldFocusError: false` (the summary takes the focus). Zod runs `jitless` (`src/zod-config.ts`, imported first): its eval probe would be reported under the strict CSP.
+- **Sheets:** a record opens as a sheet whose state is the URL (`/o/{slug}/customers/{id}/projects/{projectId}`); closing navigates to the parent and keeps the list's search. `useLeaveGuard` blocks Escape, Close, links and browser back while the form is dirty; Undo resets to the last saved state; `useSingleFlight` drops a second submit while one runs; 409 shows `ConflictAlert`.
+- **Catalogue:** `/catalogue` in the demo app's dev build shows every component; the production bundle leaves it out.
+- **Tests:** `e2e/tests/ui.spec.ts` (keyboard, focus, dirty navigation, Undo, field arrays, 422 mapping, money, axe WCAG 2.1 A/AA). Run it against `DEV_FRONTEND=built` too, for the strict CSP.
 
 ## Component layer: open evaluation (P5)
 **Result (2026-12-19):** the owner chose variant B, Preline behind typed React wrappers; see [P5-UI-EVALUATION](../P5-UI-EVALUATION.md).

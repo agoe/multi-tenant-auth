@@ -72,15 +72,17 @@ export function Select(props: Props) {
       mode: props.multiple ? "tags" : "default",
       toggleTag: "<button type=\"button\" data-hs-select-toggle></button>",
       toggleClasses: "input w-full justify-start",
-      wrapperClasses: "relative",
+      // Multi: the tags and the search input share one field box, as in a native input.
+      wrapperClasses: props.multiple ? "relative input w-full h-auto min-h-10 flex flex-wrap items-center gap-1 py-1" : "relative",
       tagsInputId: inputId,
       tagsInputClasses: "grow outline-none",
       tagsItemTemplate:
         '<div class="badge badge-primary gap-1"><span data-icon></span><span data-title></span><button type="button" data-remove class="cursor-pointer">✕</button></div>',
       dropdownClasses: "absolute z-50 mt-1 w-full max-h-72 overflow-auto rounded-box bg-base-100 p-2 shadow",
-      optionClasses: "cursor-pointer rounded px-3 py-1.5 hs-selected:bg-primary/10 hs-select-option-highlighted:bg-base-200",
+      // The option's description holds its group (for the search, see above): heard, not shown twice.
+      optionClasses: "cursor-pointer rounded px-3 py-1.5 hs-selected:bg-primary/10 hs-select-option-highlighted:bg-base-200 [&>div]:sr-only",
       optgroupClasses: "px-3 pt-2 text-xs font-semibold text-base-content/80",
-      searchClasses: "input input-sm w-full mb-1",
+      searchClasses: props.multiple ? "grow min-w-24 bg-transparent outline-none" : "input input-sm w-full mb-1",
       // Single select: the toggle button gets inputId (patchAria), the search field in the popup this one.
       searchId: props.multiple ? inputId : `${inputId}-search`,
       dropdownSpace: 4,
@@ -134,13 +136,13 @@ export function Select(props: Props) {
   }, [error, inputId, id]);
 
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={inputId} className="text-sm font-medium">
+    <div className="fieldset">
+      <label htmlFor={inputId} className="fieldset-legend">
         {label}
       </label>
       <div ref={host} />
       {error && (
-        <p id={`${id}-error`} className="text-error text-sm">
+        <p id={`${id}-error`} className="label text-error">
           {error}
         </p>
       )}

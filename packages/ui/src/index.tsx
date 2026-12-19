@@ -10,6 +10,6 @@ export { Select, type SelectOption, type SelectProps } from "./components/Select
 export { Tabs, type TabSpec } from "./components/Tabs.tsx";
 export { ToastProvider, useToast } from "./components/Toast.tsx";
 export { Tooltip } from "./components/Tooltip.tsx";
-export { fieldId, errorOf, MoneyField, MoneyInput, SelectField, TextAreaField, TextField } from "./form/fields.tsx";
+export { fieldId, FieldIdPrefix, useFieldId, errorOf, MoneyField, MoneyInput, SelectField, TextAreaField, TextField } from "./form/fields.tsx";
 export { formatMoney, parseMoney } from "./form/money.ts";
 export { applyServerErrors, ErrorSummary, errorCountsByTab, flattenErrors, type FieldErrorEntry } from "./form/summary.tsx";

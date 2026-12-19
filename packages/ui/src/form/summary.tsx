@@ -2,7 +2,7 @@
 import { useEffect, useRef } from "react";
 import type { FieldErrors, FieldValues, Path, UseFormReturn } from "react-hook-form";
 import { ApiError } from "@saas/api-client";
-import { fieldId } from "./fields.tsx";
+import { useFieldId } from "./fields.tsx";
 
 export interface FieldErrorEntry {
   name: string;
@@ -41,6 +41,7 @@ export function errorCountsByTab<K extends string>(errors: FieldErrors, tabs: re
  */
 export function ErrorSummary({ errors, submitCount, labels, onGoTo }: { errors: FieldErrors; submitCount: number; labels?: Record<string, string>; onGoTo?: (name: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const fieldId = useFieldId();
   const entries = flattenErrors(errors);
   const shown = entries.length > 0 && submitCount > 0;
   useEffect(() => {
@@ -51,8 +52,8 @@ export function ErrorSummary({ errors, submitCount, labels, onGoTo }: { errors: 
   if (!shown) return null;
   const label = (name: string) => labels?.[name] ?? labels?.[name.replace(/\.\d+\./, ".*.")] ?? name;
   return (
-    <div ref={ref} tabIndex={-1} className="alert alert-error mb-4 block" aria-labelledby="error-summary-title">
-      <p id="error-summary-title" className="font-semibold">
+    <div ref={ref} tabIndex={-1} role="group" className="alert alert-error mb-4 block" aria-labelledby={fieldId("error-summary")}>
+      <p id={fieldId("error-summary")} className="font-semibold">
         {entries.length === 1 ? "1 field needs attention" : `${entries.length} fields need attention`}
       </p>
       <ul className="list-disc ps-5">
@@ -81,13 +82,16 @@ export function ErrorSummary({ errors, submitCount, labels, onGoTo }: { errors: 
  * Merges a 422 response ({ errors: { field: message } }) into the form. Returns true if it did;
  * other errors are left to the caller.
  */
-export function applyServerErrors<T extends FieldValues>(form: UseFormReturn<T>, error: unknown): boolean {
+export function applyServerErrors<T extends FieldValues>(
+  form: UseFormReturn<T>,
+  error: unknown,
+  /** Turns the server's code ("required", "invalid", ...) for a field into a message. */
+  describe: (field: string, code: string) => string = (_field, code) => code,
+): boolean {
   if (!(error instanceof ApiError) || error.status !== 422) return false;
   const errors = (error.body.errors ?? {}) as Record<string, string>;
-  let first = true;
-  for (const [name, message] of Object.entries(errors)) {
-    form.setError(name as Path<T>, { type: "server", message }, { shouldFocus: first });
-    first = false;
+  for (const [name, code] of Object.entries(errors)) {
+    form.setError(name as Path<T>, { type: "server", message: describe(name, code) });
   }
   return true;
 }

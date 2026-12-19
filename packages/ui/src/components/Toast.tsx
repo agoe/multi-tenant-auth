@@ -20,7 +20,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext value={show}>
       {children}
-      <div role="status" aria-live="polite" className="toast toast-end z-50">
+      <div role="status" aria-live="polite" className="toast toast-end z-[90]">
         {toasts.map((t) => (
           <div key={t.id} className={`alert ${kindClass[t.kind]}`}>
             <span>{t.text}</span>

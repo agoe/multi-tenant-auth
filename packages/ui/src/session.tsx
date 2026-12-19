@@ -2,8 +2,8 @@ import { useState, type FormEvent } from "react";
 import { ApiError, type Organization, type PlatformRole } from "@saas/api-client";
 
 /**
- * React pieces every app shares, deliberately unstyled until the UI library is chosen (P5).
- * They know nothing about the router: navigation is the app's callback.
+ * Session pieces every app shares: sign-in, organization picker and switcher, platform badge.
+ * They know nothing about the router: navigation is the app's callback. Styled with theme tokens only.
  */
 
 /** The sign-in form each app shows for the shared session. */
@@ -37,25 +37,32 @@ export function SignInForm({
     }
   }
   return (
-    <section>
-      <h2>Sign in</h2>
-      <form onSubmit={submit}>
-        <label>
-          Email{" "}
-          {email === undefined ? (
-            <input name="email" type="email" autoComplete="username" required />
-          ) : (
-            <input name="email" type="email" autoComplete="off" value={email} readOnly required />
-          )}
-        </label>
-        <label>
-          Password <input name="password" type="password" autoComplete="current-password" required />
-        </label>
-        <button type="submit" disabled={busy}>
-          Sign in
-        </button>
-      </form>
-      {error && <p role="alert">{error}</p>}
+    <section className="card bg-base-100 shadow-sm w-full max-w-sm">
+      <div className="card-body">
+        <h2 className="card-title">Sign in</h2>
+        <form onSubmit={submit} className="flex flex-col gap-2">
+          <label className="fieldset">
+            <span className="fieldset-legend">Email</span>
+            {email === undefined ? (
+              <input className="input w-full" name="email" type="email" autoComplete="username" required />
+            ) : (
+              <input className="input w-full" name="email" type="email" autoComplete="off" value={email} readOnly required />
+            )}
+          </label>
+          <label className="fieldset">
+            <span className="fieldset-legend">Password</span>
+            <input className="input w-full" name="password" type="password" autoComplete="current-password" required />
+          </label>
+          <button type="submit" className="btn btn-primary mt-2" disabled={busy} aria-busy={busy || undefined}>
+            Sign in
+          </button>
+        </form>
+        {error && (
+          <p role="alert" className="alert alert-error mt-2">
+            {error}
+          </p>
+        )}
+      </div>
     </section>
   );
 }
@@ -80,22 +87,22 @@ export function OrganizationPicker({
 }) {
   const last = lastOrganization.get();
   if (organizations.length === 0) {
-    return <p>You are not a member of any organization yet. Ask an owner for an invitation.</p>;
+    return <p className="alert">You are not a member of any organization yet. Ask an owner for an invitation.</p>;
   }
   return (
-    <section>
-      <h2>Choose an organization</h2>
+    <section className="flex flex-col gap-3">
+      <h2 className="text-xl font-semibold">Choose an organization</h2>
       {platformRole !== "user" && <p>As {platformRole} you can open every organization.</p>}
-      <ul aria-label="Organizations">
+      <ul aria-label="Organizations" className="list bg-base-100 rounded-box shadow-sm">
         {organizations.map((org) => (
-          <li key={org.id}>
-            <button type="button" onClick={() => onSelect(org)}>
+          <li key={org.id} className="list-row items-center">
+            <button type="button" className="btn btn-ghost justify-start" onClick={() => onSelect(org)}>
               {org.name}
-            </button>{" "}
-            <small>
+            </button>
+            <span className="text-sm text-base-content/80">
               {org.code} · {org.slug}
-            </small>
-            {org.slug === last && <small> (last used)</small>}
+            </span>
+            {org.slug === last ? <span className="badge badge-ghost">last used</span> : <span />}
           </li>
         ))}
       </ul>
@@ -114,9 +121,10 @@ export function OrganizationSwitcher({
   onSelect: (org: Organization) => void;
 }) {
   return (
-    <label>
-      Organization{" "}
+    <label className="flex items-center gap-2">
+      <span className="text-sm">Organization</span>
       <select
+        className="select select-sm"
         value={current.slug}
         onChange={(e) => {
           const org = organizations.find((o) => o.slug === e.target.value);
@@ -135,5 +143,9 @@ export function OrganizationSwitcher({
 
 export function PlatformBadge({ role }: { role: PlatformRole }) {
   if (role === "user") return null;
-  return <strong data-testid="platform-role">{role === "superadmin" ? "Superadmin" : "Superviewer (read-only)"}</strong>;
+  return (
+    <span data-testid="platform-role" className={`badge ${role === "superadmin" ? "badge-warning" : "badge-info"}`}>
+      {role === "superadmin" ? "Superadmin" : "Superviewer (read-only)"}
+    </span>
+  );
 }

@@ -48,10 +48,10 @@ Checked items were executed in the build container; see PROJECT-STATUS for dates
 - [ ] Two browser tabs in different organizations cannot mix permissions or data.
 
 ## Frontend (P5, P6)
-- [ ] Evaluation of daisyUI + own React components vs Preline recorded against every FRONTEND criterion; form-library comparison recorded; owner decision noted.
-- [ ] Feature list from the modern-spring-ui reference implemented or explicitly deferred.
-- [ ] Strict dirty navigation, baseline Undo, error mapping with tab counts and summary, duplicate submission, dynamic arrays and failed-save preservation.
-- [ ] Keyboard navigation, focus restoration, axe checks and strict CSP pass.
+- [x] Evaluation of daisyUI + own React components vs Preline recorded against every FRONTEND criterion; form-library comparison recorded; owner decision noted.
+- [x] Feature list from the modern-spring-ui reference implemented or explicitly deferred (P6; Lucide icons deferred to the final design).
+- [x] Strict dirty navigation, baseline Undo, error mapping with tab counts and summary, duplicate submission, dynamic arrays and failed-save preservation (`e2e/tests/ui.spec.ts`, `account-flows.spec.ts`).
+- [x] Keyboard navigation, focus restoration, axe checks and strict CSP pass (`ui.spec.ts`, `walkthrough.spec.ts` against `DEV_FRONTEND=built`). A manual screen-reader check is still open.
 
 ## Consolidation (P8)
 - [ ] Security scans reviewed and unresolved findings documented.

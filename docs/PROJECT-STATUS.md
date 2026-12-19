@@ -2,14 +2,15 @@
 
 ## Where things stand (2026-12-19)
 
-P0 to P4 are merged on `main` (PRs 1 to 10). P5, the UI library evaluation, is done: the owner chose Preline 5.1 plugins behind typed React wrappers, with daisyUI and React Hook Form + Zod ([P5-UI-EVALUATION](P5-UI-EVALUATION.md)).
+P0 to P4 are merged on `main` (PRs 1 to 10). P5, the UI library evaluation, is done: the owner chose Preline 5.1 plugins behind typed React wrappers, with daisyUI and React Hook Form + Zod ([P5-UI-EVALUATION](P5-UI-EVALUATION.md)). P6, the designed components and the demo screens built on them, is in review ([below](#p6-designed-components-on-preline--in-review)).
 
 What is built, in one place:
 - **Apps:** account app (sign-in, invitations, recovery, organizations, members, roles) and demo app (customers, projects), each a Spring Boot app serving its React SPA, behind nginx on `<app>.saas.localhost:8443`, sharing one Better Auth session cookie.
 - **Authorization:** every business request is one call to the auth service's `/internal/authorize`, answered from a cache that Postgres `LISTEN/NOTIFY` triggers keep exact (sign-out and role changes apply on the next request). SPAs start each page from one `GET /api/me`. See [AUTH-SERVICE](architecture/AUTH-SERVICE.md#authorization-cache).
 - **Tenant key:** the organization's immutable 4-character code (`ACME`; a letter first, then letters or digits) is the `org` column of business tables and names the organization in API paths (`/api/organizations/ACME/...`). Client URLs use the slug (`/o/acme/...`). See [MULTI-TENANCY](architecture/MULTI-TENANCY.md).
 - **Dev environment:** `scripts/dev-start.sh` (`--restart`, port checks, `dev.env` for ports, `DEV_LOG_SQL`/`DEV_LOG_AUTH`, `DEV_FRONTEND=built`, `DEV_EXTERNAL` for IntelliJ), `scripts/dev-stop.sh`, `scripts/test.sh`, `scripts/e2e.sh`. See [GETTING-STARTED](GETTING-STARTED.md).
-- **Tests:** auth service 92, Spring 69 (run with JDK 26's final-field deny and a German locale), Playwright 14 (including every page as every seeded role), against Vite and against the built frontend with the strict CSP.
+- **UI:** `packages/ui` holds the components (Preline behind React wrappers, daisyUI styling from theme tokens only, form helpers for React Hook Form + Zod); the demo app's `/catalogue` (dev build only) shows all of them. See [FRONTEND](architecture/FRONTEND.md#component-layer-p6).
+- **Tests:** auth service 92, Spring 72 (run with JDK 26's final-field deny and a German locale), Playwright 18 (including every page as every seeded role, keyboard and dirty-navigation checks, and axe on every page and sheet), against Vite and against the built frontend with the strict CSP.
 
 Open follow-ups are listed at the [end of this file](#open-follow-ups).
 
@@ -236,9 +237,32 @@ Also in this part: the dev nginx kept Vite's HMR WebSocket on the default 60 s r
 
 **After pulling:** throw away the demo data and migrate: `psql -d saas_dev -c "DROP TABLE IF EXISTS demo.project, demo.customer CASCADE"`, then `scripts/db-migrate.sh` (adds the codes and creates the new tables).
 
+## P6 Designed components on Preline — in review
+
+**Owner decisions (2026-12-19):** Preline behind typed React wrappers (P5); the current look is not the final design, so components take their look from theme tokens only and a new design replaces the theme, not the components.
+
+**Delivered**
+- `packages/ui`: the P5 wrappers (select with search, groups and tags, dialog and stacked sheets, tabs with error counts, action menu, tooltip, toast, data table) with their Preline workarounds, plus button, badge, alert, empty/loading/error states, confirm and discard dialogs, and form helpers: typed fields, German money input, error summary linked to the fields, 422 mapping (`applyServerErrors`), per-form field ids (`FieldIdPrefix`, so stacked sheets never share an id). The sign-in form, organization picker and switcher are restyled on them.
+- Theme: `packages/ui/src/styles.css` (daisyUI light and dark). Two tokens are darkened there because daisyUI's default light theme fails WCAG AA contrast (axe).
+- Demo app: shell (top bar, organization switcher, permission-aware navigation, page header with breadcrumbs). Customers and projects as URL-driven sheets: `/o/{slug}/customers/{id}/projects/{projectId}`, deepest valid level wins with a notice. Lists with search, server-side sort and paging in the URL. Customer sheet with tabs (General, Contacts, Projects), contacts as a field array (add, reorder, remove, max 20), industry from a grouped catalogue. Project sheet with status, German money budget and grouped labels.
+- Behaviour in both sheets: strict dirty navigation (Escape, Close, Cancel, links and browser back ask "Discard changes?"), Undo to the last saved state (focus moves into the form), one request per double-click, 422 errors on their fields with tab counts and a focused summary, 409 keeps the edits with "Save my version anyway" or "Discard my edits and reload", targeted refresh after a write.
+- Demo backend: `industry` and `contacts` on customers (element collection, ordered), `budget` (NUMERIC(14,2), decimal string in JSON) and `labels` on projects, validated against `catalogue.json` (shared with the frontend), sort parameters for customers.
+- Account app: restyled on the same components; removing members, cancelling invitations and deleting roles now confirm first.
+- `/catalogue` in the demo app, dev build only (left out of the production bundle).
+
+**Fixed on the way:** Zod 4 probes for eval with `new Function()` when a schema is created, which the strict CSP reports as a violation even though Zod catches it; `src/zod-config.ts` sets `z.config({ jitless: true })` before any schema exists. The error summary never appeared, because validation ran through `trigger()` (no submit count); saves now go through `handleSubmit`. A missing project's notice showed twice (list and sheet).
+
+**Tests (this container):** auth service 92/92; Spring 72/72 (contacts and industry, sort and paging, budget and labels); Playwright 18/18 against Vite and 18/18 against the built frontend under the strict CSP. New `ui.spec.ts`: keyboard open and focus return, strict dirty navigation incl. browser back, Undo, field array with a server 422 on its field and tab, one request per double-click, German money input and labels after a reload, and axe (WCAG 2.1 A/AA) on 12 pages and sheets with no violations. The walkthrough now also opens the new-customer sheet for every role.
+
+**Bundle:** demo app 188 kB gzip JavaScript (Vite warns about the 633 kB raw chunk; route-level splitting can come with the designed app).
+
+**Not done (deferred):** Lucide icons (the final design picks the icon set); the members and roles pages are restyled but still call Better Auth directly (follow-up below); a manual screen-reader check (VoiceOver or NVDA) needs a person.
+
+**After pulling:** `pnpm install`, then `scripts/db-migrate.sh demo` (new columns and the contact and label tables).
+
 ## Open follow-ups
 
-- **Members and roles pages** (owner decision 2026-12-18): they still call Better Auth directly (`organization/list-members`, `roles/catalog`, 6 to 7 SQL per call, uncached). When they are rebuilt in the designed app (P6), give them an own read endpoint served from the auth cache, like `/api/me`. Not Better Auth `secondaryStorage`.
+- **Members and roles pages** (owner decision 2026-12-18): they still call Better Auth directly (`organization/list-members`, `roles/catalog`, 6 to 7 SQL per call, uncached). P6 restyled them but kept these calls; when they are rebuilt in the final design, give them an own read endpoint served from the auth cache, like `/api/me`. Not Better Auth `secondaryStorage`.
 - **Several auth service instances** (P8): rate limits are per process today; move them to database storage, point Spring at a load balancer, and keep the listener on a direct Postgres connection. Details in the Claude Doc "Fewer auth calls and SQL per page".
 - **Tag `v0.1.0`** on the PR 5 merge commit `0cba4dc` has to be pushed by the owner (this build container cannot push tags).
 - **Owner's local checks** still open from P0: Mailpit, Safari with `*.saas.localhost`, nginx on 8443 vs 443.
