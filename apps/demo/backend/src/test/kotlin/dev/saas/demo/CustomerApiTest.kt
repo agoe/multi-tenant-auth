@@ -1,5 +1,6 @@
 package dev.saas.demo
 
+import dev.saas.platform.persistence.ObjectIds
 import dev.saas.platform.testing.AppClient
 import dev.saas.platform.testing.TestAuth
 import dev.saas.platform.testing.TestDatabase
@@ -43,7 +44,7 @@ class CustomerApiTest(
         otherOrgId = TestAuth.createOrganization(otherOwner, "others")
     }
 
-    private fun base(org: String = orgId) = "/api/organizations/$org/customers"
+    private fun base(org: String = orgId) = "/api/organizations/${TestAuth.organizationCode(org)}/customers"
 
     private fun body(vararg pairs: Pair<String, Any?>) = mapper.writeValueAsString(mapOf(*pairs))
 
@@ -95,7 +96,7 @@ class CustomerApiTest(
             body("name" to " ") to "name",
             body("name" to "x".repeat(201)) to "name",
             body("name" to "Ok", "email" to "not-an-email") to "email",
-            body("name" to "Ok", "organizationId" to otherOrgId) to "organizationId",
+            body("name" to "Ok", "org" to "ZZZZ") to "org",
         )
         for ((payload, field) in cases) {
             val response = app.post(base(), payload, owner)
@@ -157,11 +158,15 @@ class CustomerApiTest(
     fun `the database refuses malformed IDs and keeps the tenant key`() {
         TestDatabase.connect("demo_runtime").use { c ->
             assertFailsWith<SQLException> {
-                c.prepareStatement("INSERT INTO demo.customer (id, organization_id, name, created_at, version) VALUES ('xyz', 'o', 'n', now(), 0)")
+                c.prepareStatement("INSERT INTO demo.customer (id, org, name, created_at, version) VALUES ('xyz', 'ABCD', 'n', now(), 0)")
+                    .use { it.executeUpdate() }
+            }
+            assertFailsWith<SQLException>("org must be a letter, then 3 letters or digits") {
+                c.prepareStatement("INSERT INTO demo.customer (id, org, name, created_at, version) VALUES ('${ObjectIds.new()}', 'abcd', 'n', now(), 0)")
                     .use { it.executeUpdate() }
             }
             val unique = c.prepareStatement(
-                "SELECT count(*) FROM pg_constraint WHERE conname = 'customer_org_id_key' AND contype = 'u'",
+                "SELECT count(*) FROM pg_constraint WHERE conname = 'customer_org_key' AND contype = 'u'",
             ).use { st -> st.executeQuery().use { it.next(); it.getInt(1) } }
             assertEquals(1, unique)
         }
@@ -195,7 +200,7 @@ class CustomerApiTest(
             assertFalse(CrudRepository::class.java.isAssignableFrom(repository), "${repository.simpleName} extends CrudRepository")
             assertFalse(PagingAndSortingRepository::class.java.isAssignableFrom(repository), "${repository.simpleName} extends PagingAndSortingRepository")
             val unscoped = repository.methods.filter { it.name.startsWith("find") || it.name.startsWith("count") || it.name.startsWith("exists") }
-                .filterNot { it.name.contains("OrganizationId") }
+                .filterNot { it.name.contains("Org") }
             assertTrue(unscoped.isEmpty(), "${repository.simpleName}: unscoped ${unscoped.map { it.name }}")
         }
     }

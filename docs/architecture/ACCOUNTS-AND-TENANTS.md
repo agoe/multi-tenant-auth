@@ -79,7 +79,7 @@ it) is separate from the roles a user has inside an organization:
 ## Tenant URLs and choosing an organization
 - Client routes carry the slug: `https://<app>.<domain>/o/<slug>/...`. The SPA resolves the slug
   from the organizations the user can open (memberships, or every organization for superusers);
-  API calls keep the stable ID: `/api/organizations/{orgId}/...`. Renaming a slug breaks old
+  API calls use the immutable organization code: `/api/organizations/{org}/...`. Renaming a slug breaks old
   bookmarks, never API calls.
 - Opening an app without a slug: exactly one membership opens it directly; otherwise the
   organization picker shows (superusers always see the picker). The last organization used is

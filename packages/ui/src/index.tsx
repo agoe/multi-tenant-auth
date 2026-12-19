@@ -92,7 +92,9 @@ export function OrganizationPicker({
             <button type="button" onClick={() => onSelect(org)}>
               {org.name}
             </button>{" "}
-            <small>{org.slug}</small>
+            <small>
+              {org.code} · {org.slug}
+            </small>
             {org.slug === last && <small> (last used)</small>}
           </li>
         ))}
@@ -123,7 +125,7 @@ export function OrganizationSwitcher({
       >
         {organizations.map((org) => (
           <option key={org.id} value={org.slug}>
-            {org.name}
+            {org.name} ({org.code})
           </option>
         ))}
       </select>

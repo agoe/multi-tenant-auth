@@ -123,6 +123,64 @@ test("superadmin creates an organization: no members, and the owner gets an invi
   assert.equal(ownerTry.status, 403);
 });
 
+test("organization codes: given or suggested from the name, a letter then letters or digits, unique, never changed", async () => {
+  const email = uniqueEmail("code-owner");
+  // A letter first, then letters or digits, e.g. K2X9.
+  const any = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  const code = String.fromCharCode(65 + Math.floor(Math.random() * 26)) + Array.from({ length: 2 }, () => any[Math.floor(Math.random() * 36)]).join("") + String(Math.floor(Math.random() * 10));
+  const given = await json(await h.post("/platform/organization/create", { name: "Coded", slug: slug("coded"), code: code.toLowerCase(), ownerEmail: email }, superadmin));
+  assert.equal(given.status, 200, JSON.stringify(given.body));
+  assert.equal(given.body.organization.code, code, "upper-cased");
+  const taken = await h.post("/platform/organization/create", { name: "Coded 2", slug: slug("coded"), code, ownerEmail: email }, superadmin);
+  assert.equal(taken.status, 400);
+  for (const bad of ["ABC", "ABCDE", "1BCD", "ÄBCD", "A-CD"]) {
+    const res = await h.post("/platform/organization/create", { name: "Bad code", slug: slug("bad"), code: bad, ownerEmail: email }, superadmin);
+    assert.equal(res.status, 400, bad);
+  }
+  // Without a code, the database suggests one from the name; a second one with the same name differs.
+  const first = await json(await h.post("/platform/organization/create", { name: "Zylophon Werke", slug: slug("z"), ownerEmail: email }, superadmin));
+  const second = await json(await h.post("/platform/organization/create", { name: "Zylophon Werke", slug: slug("z"), ownerEmail: email }, superadmin));
+  assert.match(first.body.organization.code, /^ZYL[A-Z0-9]$/);
+  assert.match(second.body.organization.code, /^ZYL[A-Z0-9]$/);
+  // A name that starts with digits: the code starts at the first letter.
+  const digits = await json(await h.post("/platform/organization/create", { name: "4Wheels", slug: slug("w"), ownerEmail: email }, superadmin));
+  assert.match(digits.body.organization.code, /^WHE[A-Z0-9]$/);
+  assert.notEqual(first.body.organization.code, second.body.organization.code);
+  // Immutable and well-formed in the database itself.
+  const db = clientAs(h.env, h.env.db.user, h.env.db.password);
+  await db.connect();
+  try {
+    await assert.rejects(db.query(`UPDATE organization SET code = 'QQQQ' WHERE id = $1`, [given.body.organization.id]), /cannot be changed/);
+    for (const bad of ["abcd", "1ABC"]) {
+      await assert.rejects(db.query(`INSERT INTO organization (id, name, slug, code, "createdAt") VALUES ($1, 'x', $2, $3, now())`, [
+        randomBytes(12).toString("hex"),
+        slug("raw"),
+        bad,
+      ]));
+    }
+  } finally {
+    await db.end();
+  }
+});
+
+test("slugs start with a letter, at creation, on rename and in the database", async () => {
+  const email = uniqueEmail("slug-owner");
+  const digitFirst = await h.post("/platform/organization/create", { name: "Digits", slug: `9${slug("x")}`, ownerEmail: email }, superadmin);
+  assert.equal(digitFirst.status, 400);
+  // An owner renaming through Better Auth gets the same rule.
+  const rename = await h.post("/organization/update", { organizationId: orgId, data: { slug: `1${slug("x")}` } }, owner);
+  assert.equal(rename.status, 400, await rename.clone().text());
+  const ok = await h.post("/organization/update", { organizationId: orgId, data: { slug: slug("renamed") } }, owner);
+  assert.equal(ok.status, 200, await ok.clone().text());
+  const db = clientAs(h.env, h.env.db.user, h.env.db.password);
+  await db.connect();
+  try {
+    await assert.rejects(db.query(`UPDATE organization SET slug = '2fast' WHERE id = $1`, [orgId]), /organization_slug_format/);
+  } finally {
+    await db.end();
+  }
+});
+
 // --- Invite-only accounts ------------------------------------------------------------------------
 
 test("a new user signs up from an invitation, starts verified, and becomes a member on accept", async () => {

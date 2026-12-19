@@ -48,7 +48,7 @@ class HardeningTest(
             listOf(
                 "/api/auth/sign-out" to "{}",
                 "/api/auth/sign-in/email" to """{"email":"$email","password":"${TestAuth.PASSWORD}"}""",
-                "/api/organizations/$orgId/ping" to "{}",
+                "/api/organizations/${TestAuth.organizationCode(orgId)}/ping" to "{}",
             )
         for ((path, body) in writes) {
             assertEquals(403, app.post(path, body, cookie, withCsrf = false).statusCode(), "$path without a token")
@@ -58,9 +58,9 @@ class HardeningTest(
             val headerOnly = app.post(path, body, cookie, withCsrf = false, headers = mapOf("X-XSRF-TOKEN" to "bbbb"))
             assertEquals(403, headerOnly.statusCode(), "$path with a header but no cookie")
         }
-        assertEquals(200, app.get("/api/organizations/$orgId/ping", cookie).statusCode(), "the refused sign-out did nothing")
+        assertEquals(200, app.get("/api/organizations/${TestAuth.organizationCode(orgId)}/ping", cookie).statusCode(), "the refused sign-out did nothing")
         assertEquals(200, app.post("/api/auth/sign-out", "{}", cookie).statusCode(), "with the token it works")
-        assertEquals(401, app.get("/api/organizations/$orgId/ping", cookie).statusCode())
+        assertEquals(401, app.get("/api/organizations/${TestAuth.organizationCode(orgId)}/ping", cookie).statusCode())
     }
 
     @Test
@@ -88,9 +88,9 @@ class HardeningTest(
         val email = TestAuth.uniqueEmail("expiry")
         val cookie = TestAuth.verifiedUser(email)
         val orgId = TestAuth.createOrganization(cookie, "expiry")
-        assertEquals(200, app.get("/api/organizations/$orgId/ping", cookie).statusCode())
+        assertEquals(200, app.get("/api/organizations/${TestAuth.organizationCode(orgId)}/ping", cookie).statusCode())
         TestAuth.expireSessions(email)
-        assertEquals(401, app.get("/api/organizations/$orgId/ping", cookie).statusCode())
+        assertEquals(401, app.get("/api/organizations/${TestAuth.organizationCode(orgId)}/ping", cookie).statusCode())
     }
 
     @Test
@@ -99,8 +99,8 @@ class HardeningTest(
         val cookie = TestAuth.verifiedUser(email)
         val orgId = TestAuth.createOrganization(cookie, "logs")
         app.post("/api/auth/sign-in/email", """{"email":"$email","password":"wrong password 123"}""")
-        app.get("/api/organizations/$orgId/ping", cookie)
-        app.get("/api/organizations/$orgId/ping", "$cookie; extra=forged")
+        app.get("/api/organizations/${TestAuth.organizationCode(orgId)}/ping", cookie)
+        app.get("/api/organizations/${TestAuth.organizationCode(orgId)}/ping", "$cookie; extra=forged")
         app.post("/api/auth/sign-out", "{}", cookie)
         val token = cookie.substringAfter('=').substringBefore(';').substringBefore('.').substringBefore("%2E")
         assertTrue(token.length >= 16, "session token found in the cookie")

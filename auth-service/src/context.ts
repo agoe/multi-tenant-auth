@@ -83,7 +83,7 @@ export class AuthorizationContext {
   memberships(userId: string): Promise<MembershipRow[]> {
     return this.cache.through(this.cache.memberships, userId, async () => {
       const { rows } = await this.pool.query<MembershipRow>(
-        `SELECT m."organizationId", o.slug, o.name, m.role
+        `SELECT m."organizationId", o.slug, o.code, o.name, m.role
            FROM member m JOIN organization o ON o.id = m."organizationId"
           WHERE m."userId" = $1 ORDER BY o.name, o.id`,
         [userId],
@@ -94,15 +94,24 @@ export class AuthorizationContext {
 
   async organization(organizationId: string): Promise<OrganizationRow | null> {
     const found = await this.cache.through(this.cache.organizations, organizationId, async () => {
-      const { rows } = await this.pool.query<OrganizationRow>("SELECT id, slug, name FROM organization WHERE id = $1", [organizationId]);
+      const { rows } = await this.pool.query<OrganizationRow>("SELECT id, slug, code, name FROM organization WHERE id = $1", [organizationId]);
       return rows[0] ?? (false as const);
+    });
+    return found || null;
+  }
+
+  /** The ID of the organization with this code, or null. */
+  async organizationIdByCode(code: string): Promise<string | null> {
+    const found = await this.cache.through(this.cache.codes, code, async () => {
+      const { rows } = await this.pool.query<{ id: string }>("SELECT id FROM organization WHERE code = $1", [code]);
+      return rows[0]?.id ?? (false as const);
     });
     return found || null;
   }
 
   allOrganizations(): Promise<OrganizationRow[]> {
     return this.cache.through(this.cache.allOrganizations, "all", async () => {
-      const { rows } = await this.pool.query<OrganizationRow>("SELECT id, slug, name FROM organization ORDER BY name, id");
+      const { rows } = await this.pool.query<OrganizationRow>("SELECT id, slug, code, name FROM organization ORDER BY name, id");
       return rows;
     });
   }

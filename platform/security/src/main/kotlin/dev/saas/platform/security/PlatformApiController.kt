@@ -58,14 +58,14 @@ class PlatformApiController(
      */
     @GetMapping(TenantWebConfig.PERMISSIONS_PATH)
     fun permissions(
-        @PathVariable orgId: String,
+        @PathVariable org: String,
         request: HttpServletRequest,
         response: HttpServletResponse,
     ): JsonNode? {
-        if (!TenantAuthorizationInterceptor.ORG_ID.matches(orgId)) return null.also { ApiErrors.write(response, 404, "not_found") }
+        if (!TenantAuthorizationInterceptor.ORGANIZATION_CODE.matches(org)) return null.also { ApiErrors.write(response, 404, "not_found") }
         val cookie = request.getHeader(HttpHeaders.COOKIE)
         if (cookie.isNullOrEmpty()) return null.also { ApiErrors.write(response, 401, "no_session") }
-        val (status, json) = authService.permissions(cookie, orgId) ?: return null.also { ApiErrors.write(response, 503, "auth_unavailable") }
+        val (status, json) = authService.permissions(cookie, org) ?: return null.also { ApiErrors.write(response, 503, "auth_unavailable") }
         return when {
             status == 401 -> null.also { ApiErrors.write(response, 401, "no_session") }
             status != 200 || json == null -> null.also { ApiErrors.write(response, 503, "auth_unavailable") }
@@ -76,6 +76,6 @@ class PlatformApiController(
 
     companion object {
         const val ME_PATH = "/api/me"
-        private val SLUG = Regex("^[a-z0-9][a-z0-9-]{0,62}$")
+        private val SLUG = Regex("^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")
     }
 }

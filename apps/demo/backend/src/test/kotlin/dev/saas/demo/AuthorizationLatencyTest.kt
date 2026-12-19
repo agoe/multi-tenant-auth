@@ -22,12 +22,12 @@ class AuthorizationLatencyTest(
     @Test
     fun `measure ping latency`() {
         val cookie = TestAuth.verifiedUser()
-        val orgId = TestAuth.createOrganization(cookie, "latency")
-        repeat(50) { assertEquals(200, app.get("/api/organizations/$orgId/ping", cookie).statusCode()) } // warm-up
+        val code = TestAuth.organizationCode(TestAuth.createOrganization(cookie, "latency"))
+        repeat(50) { assertEquals(200, app.get("/api/organizations/$code/ping", cookie).statusCode()) } // warm-up
         val samples =
             (1..500).map {
                 val start = System.nanoTime()
-                assertEquals(200, app.get("/api/organizations/$orgId/ping", cookie).statusCode())
+                assertEquals(200, app.get("/api/organizations/$code/ping", cookie).statusCode())
                 (System.nanoTime() - start) / 1_000_000.0
             }.sorted()
         fun pct(p: Double) = samples[((samples.size - 1) * p).toInt()]

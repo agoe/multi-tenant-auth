@@ -17,12 +17,15 @@ import {
   can,
   customers,
   platformRoleOf,
+  projects,
   start,
   type Customer,
+  type Project,
   type Organization,
   type Permission,
 } from "@saas/api-client";
 import { CustomerForm, CustomerList, describeError } from "./customers.tsx";
+import { ProjectForm, ProjectList } from "./projects.tsx";
 import { lastOrganization, OrganizationPicker, OrganizationSwitcher, PlatformBadge, SignInForm } from "@saas/ui";
 
 /**
@@ -182,7 +185,7 @@ function OrganizationHome() {
   if (!organization) return null;
   async function ping() {
     try {
-      const body = await apiGet<{ pong: boolean }>(`/api/organizations/${encodeURIComponent(organization!.id)}/ping`);
+      const body = await apiGet<{ pong: boolean }>(`/api/organizations/${encodeURIComponent(organization!.code)}/ping`);
       setResult(body.pong ? "pong" : "unexpected answer");
     } catch (e) {
       setResult(e instanceof ApiError ? `${e.status} ${e.reason}` : "failed");
@@ -212,6 +215,14 @@ function OrganizationNav({ slug, permissions }: { slug: string; permissions: Per
           </Link>
         </>
       )}
+      {can(permissions, "project", "read") && (
+        <>
+          {" · "}
+          <Link to="/o/$slug/projects" params={{ slug }}>
+            Projects
+          </Link>
+        </>
+      )}
     </nav>
   );
 }
@@ -219,13 +230,15 @@ function OrganizationNav({ slug, permissions }: { slug: string; permissions: Per
 const customersRoute = createRoute({
   getParentRoute: () => orgRoute,
   path: "/customers",
-  validateSearch: (search: Record<string, unknown>): { q?: string } =>
-    typeof search.q === "string" && search.q.trim() ? { q: search.q.trim().slice(0, 100) } : {},
+  validateSearch: (search: Record<string, unknown>): { q?: string } & Notice => ({
+    ...(typeof search.q === "string" && search.q.trim() ? { q: search.q.trim().slice(0, 100) } : {}),
+    ...validateNotice(search),
+  }),
   loaderDeps: ({ search }) => ({ q: search.q ?? "" }),
   loader: async ({ deps, parentMatchPromise }) => {
     const { organization } = (await parentMatchPromise).loaderData!;
     if (!organization) return { list: { error: "" } as const };
-    const list = await customers(organization.id)
+    const list = await customers(organization.code)
       .list(deps.q)
       .catch((e: unknown) => ({ error: describeError(e) }));
     return { list };
@@ -236,11 +249,13 @@ const customersRoute = createRoute({
 function CustomersPage() {
   const { organization, permissions } = orgRoute.useLoaderData();
   const { list } = customersRoute.useLoaderData();
-  const { q } = customersRoute.useSearch();
+  const { q, notice } = customersRoute.useSearch();
   const navigate = useNavigate();
   if (!organization) return null;
   const slug = organization.slug;
   return (
+    <>
+    {notice && <p role="status">{NOTICES[notice]}</p>}
     <CustomerList
       key={q ?? ""}
       organization={organization}
@@ -251,6 +266,7 @@ function CustomersPage() {
       onOpen={(c) => void navigate({ to: "/o/$slug/customers/$customerId", params: { slug, customerId: c.id } })}
       onNew={() => void navigate({ to: "/o/$slug/customers/new", params: { slug } })}
     />
+    </>
   );
 }
 
@@ -280,24 +296,43 @@ function NewCustomerPage() {
   );
 }
 
+/** Set when a deeper link did not resolve and the page fell back to this level. */
+type Notice = { notice?: "project_not_found" | "customer_not_found" };
+const validateNotice = (search: Record<string, unknown>): Notice =>
+  search.notice === "project_not_found" || search.notice === "customer_not_found" ? { notice: search.notice } : {};
+const NOTICES: Record<NonNullable<Notice["notice"]>, string> = {
+  project_not_found: "That project does not exist here. Showing the nearest page that does.",
+  customer_not_found: "That customer does not exist here. Showing the nearest page that does.",
+};
+
 const customerRoute = createRoute({
   getParentRoute: () => orgRoute,
   path: "/customers/$customerId",
+  validateSearch: validateNotice,
   loader: async ({ params, parentMatchPromise }) => {
-    const { organization } = (await parentMatchPromise).loaderData!;
-    if (!organization) return { customer: null, error: "" };
+    const { organization, permissions } = (await parentMatchPromise).loaderData!;
+    if (!organization) return { customer: null, error: "", projectList: null };
+    let customer: Customer;
     try {
-      return { customer: await customers(organization.id).get(params.customerId), error: "" };
+      customer = await customers(organization.code).get(params.customerId);
     } catch (e) {
-      return { customer: null as Customer | null, error: describeError(e) };
+      return { customer: null as Customer | null, error: describeError(e), projectList: null };
     }
+    // The customer's projects, when the user may see projects.
+    const projectList = can(permissions, "project", "read")
+      ? await projects(organization.code)
+          .list({ customerId: customer.id })
+          .catch((e: unknown) => ({ error: describeError(e, "project") }))
+      : null;
+    return { customer: customer as Customer | null, error: "", projectList };
   },
   component: CustomerPage,
 });
 
 function CustomerPage() {
   const { organization, permissions } = orgRoute.useLoaderData();
-  const { customer, error } = customerRoute.useLoaderData();
+  const { customer, error, projectList } = customerRoute.useLoaderData();
+  const { notice } = customerRoute.useSearch();
   const navigate = useNavigate();
   const router = useRouter();
   const [saved, setSaved] = useState(false);
@@ -316,6 +351,7 @@ function CustomerPage() {
   }
   return (
     <>
+      {notice && <p role="status">{NOTICES[notice]}</p>}
       <CustomerForm
         // A new key after a reload or save resets the form to the loaded customer.
         key={`${customer.id}:${customer.version}`}
@@ -334,13 +370,249 @@ function CustomerPage() {
         }}
       />
       {saved && <p role="status">Saved.</p>}
+      {projectList && (
+        <ProjectList
+          title={`Projects of ${customer.name}`}
+          permissions={permissions}
+          list={projectList}
+          query={null}
+          onOpen={(p) =>
+            void navigate({ to: "/o/$slug/customers/$customerId/projects/$projectId", params: { slug, customerId: customer.id, projectId: p.id } })
+          }
+          onNew={() => void navigate({ to: "/o/$slug/projects/new", params: { slug }, search: { customerId: customer.id } })}
+        />
+      )}
+    </>
+  );
+}
+
+// --- Projects ------------------------------------------------------------------------------------
+
+const projectsRoute = createRoute({
+  getParentRoute: () => orgRoute,
+  path: "/projects",
+  validateSearch: (search: Record<string, unknown>): { q?: string } & Notice => ({
+    ...(typeof search.q === "string" && search.q.trim() ? { q: search.q.trim().slice(0, 100) } : {}),
+    ...validateNotice(search),
+  }),
+  loaderDeps: ({ search }) => ({ q: search.q ?? "" }),
+  loader: async ({ deps, parentMatchPromise }) => {
+    const { organization } = (await parentMatchPromise).loaderData!;
+    if (!organization) return { list: { error: "" } as const };
+    const list = await projects(organization.code)
+      .list({ q: deps.q })
+      .catch((e: unknown) => ({ error: describeError(e, "project") }));
+    return { list };
+  },
+  component: ProjectsPage,
+});
+
+function ProjectsPage() {
+  const { organization, permissions } = orgRoute.useLoaderData();
+  const { list } = projectsRoute.useLoaderData();
+  const { q, notice } = projectsRoute.useSearch();
+  const navigate = useNavigate();
+  if (!organization) return null;
+  const slug = organization.slug;
+  return (
+    <>
+      {notice && <p role="status">{NOTICES[notice]}</p>}
+      <ProjectList
+        key={q ?? ""}
+        title="Projects"
+        permissions={permissions}
+        list={list}
+        query={q ?? ""}
+        onSearch={(query) => void navigate({ to: "/o/$slug/projects", params: { slug }, search: query ? { q: query } : {} })}
+        onOpen={(p) => void navigate({ to: "/o/$slug/projects/$projectId", params: { slug, projectId: p.id } })}
+        onNew={() => void navigate({ to: "/o/$slug/projects/new", params: { slug }, search: {} })}
+      />
+    </>
+  );
+}
+
+const newProjectRoute = createRoute({
+  getParentRoute: () => orgRoute,
+  path: "/projects/new",
+  validateSearch: (search: Record<string, unknown>): { customerId?: string } =>
+    typeof search.customerId === "string" && /^[0-9a-f]{24}$/.test(search.customerId) ? { customerId: search.customerId } : {},
+  loaderDeps: ({ search }) => ({ customerId: search.customerId }),
+  loader: async ({ deps, parentMatchPromise }) => {
+    const { organization, permissions } = (await parentMatchPromise).loaderData!;
+    if (!organization || !can(permissions, "customer", "read")) return { customer: null, choices: undefined };
+    const api = customers(organization.code);
+    if (deps.customerId) {
+      const customer = await api.get(deps.customerId).catch(() => null);
+      if (customer) return { customer: customer as Customer | null, choices: undefined };
+    }
+    const choices = await api
+      .list("", 0, 100)
+      .then((l) => l.items)
+      .catch(() => [] as Customer[]);
+    return { customer: null as Customer | null, choices: choices as Customer[] | undefined };
+  },
+  component: NewProjectPage,
+});
+
+function NewProjectPage() {
+  const { organization, permissions } = orgRoute.useLoaderData();
+  const { customer, choices } = newProjectRoute.useLoaderData();
+  const navigate = useNavigate();
+  if (!organization) return null;
+  const slug = organization.slug;
+  if (!can(permissions, "project", "create")) {
+    return <p>You are not allowed to create projects in {organization.name}.</p>;
+  }
+  const back = () =>
+    void (customer
+      ? navigate({ to: "/o/$slug/customers/$customerId", params: { slug, customerId: customer.id } })
+      : navigate({ to: "/o/$slug/projects", params: { slug } }));
+  return (
+    <ProjectForm
+      organization={organization}
+      permissions={permissions}
+      customer={customer}
+      customerChoices={choices}
+      onSaved={(p) =>
+        void navigate({ to: "/o/$slug/customers/$customerId/projects/$projectId", params: { slug, customerId: p.customerId, projectId: p.id }, replace: true })
+      }
+      onDeleted={() => undefined}
+      onCancel={back}
+      onReload={() => undefined}
+    />
+  );
+}
+
+/**
+ * One project. Reached flat (/projects/$projectId) or nested under its customer
+ * (/customers/$customerId/projects/$projectId). A nested link is checked level by level: an
+ * unknown or foreign customer falls back to the customer list, a project that does not exist or
+ * belongs to another customer falls back to the customer (MULTI-TENANCY.md, nested deep links).
+ */
+async function loadProject(
+  organization: Organization | null,
+  permissions: Permission,
+  projectId: string,
+  customerId: string | undefined,
+): Promise<{ project: Project | null; customer: Customer | null; error: string; fallback: "customers" | "customer" | null }> {
+  if (!organization) return { project: null, customer: null, error: "", fallback: null };
+  const canCustomers = can(permissions, "customer", "read");
+  let customer: Customer | null = null;
+  if (customerId !== undefined && canCustomers) {
+    customer = await customers(organization.code)
+      .get(customerId)
+      .catch(() => null);
+    if (!customer) return { project: null, customer: null, error: "", fallback: "customers" };
+  }
+  let project: Project;
+  try {
+    project = await projects(organization.code).get(projectId);
+  } catch (e) {
+    if (customerId !== undefined && customer) return { project: null, customer, error: "", fallback: "customer" };
+    return { project: null, customer: null, error: describeError(e, "project"), fallback: null };
+  }
+  if (customerId !== undefined && project.customerId !== customerId) {
+    return customer ? { project: null, customer, error: "", fallback: "customer" } : { project: null, customer: null, error: describeError(new ApiError(404, "not_found"), "project"), fallback: null };
+  }
+  if (!customer && canCustomers) {
+    customer = await customers(organization.code)
+      .get(project.customerId)
+      .catch(() => null);
+  }
+  return { project, customer, error: "", fallback: null };
+}
+
+const projectRoute = createRoute({
+  getParentRoute: () => orgRoute,
+  path: "/projects/$projectId",
+  loader: async ({ params, parentMatchPromise }) => {
+    const { organization, permissions } = (await parentMatchPromise).loaderData!;
+    return loadProject(organization, permissions, params.projectId, undefined);
+  },
+  component: () => <ProjectPage data={projectRoute.useLoaderData()} />,
+});
+
+const customerProjectRoute = createRoute({
+  getParentRoute: () => orgRoute,
+  path: "/customers/$customerId/projects/$projectId",
+  loader: async ({ params, parentMatchPromise }) => {
+    const { organization, permissions } = (await parentMatchPromise).loaderData!;
+    const data = await loadProject(organization, permissions, params.projectId, params.customerId);
+    if (organization && data.fallback === "customers") {
+      throw redirect({ to: "/o/$slug/customers", params: { slug: organization.slug }, search: { notice: "customer_not_found" }, replace: true });
+    }
+    if (organization && data.fallback === "customer" && data.customer) {
+      throw redirect({
+        to: "/o/$slug/customers/$customerId",
+        params: { slug: organization.slug, customerId: data.customer.id },
+        search: { notice: "project_not_found" },
+        replace: true,
+      });
+    }
+    return data;
+  },
+  component: () => <ProjectPage data={customerProjectRoute.useLoaderData()} />,
+});
+
+function ProjectPage({ data }: { data: Awaited<ReturnType<typeof loadProject>> }) {
+  const { organization, permissions } = orgRoute.useLoaderData();
+  const { project, customer, error } = data;
+  const navigate = useNavigate();
+  const router = useRouter();
+  const [saved, setSaved] = useState(false);
+  if (!organization) return null;
+  const slug = organization.slug;
+  const back = () =>
+    void (customer
+      ? navigate({ to: "/o/$slug/customers/$customerId", params: { slug, customerId: customer.id } })
+      : navigate({ to: "/o/$slug/projects", params: { slug } }));
+  if (!project) {
+    return (
+      <section>
+        <p role="alert">{error}</p>
+        <button type="button" onClick={() => void navigate({ to: "/o/$slug/projects", params: { slug } })}>
+          Back to the projects
+        </button>
+      </section>
+    );
+  }
+  return (
+    <>
+      <ProjectForm
+        key={`${project.id}:${project.version}`}
+        organization={organization}
+        permissions={permissions}
+        project={project}
+        customer={customer}
+        onSaved={() => {
+          setSaved(true);
+          void router.invalidate();
+        }}
+        onDeleted={back}
+        onCancel={back}
+        onReload={() => {
+          setSaved(false);
+          void router.invalidate();
+        }}
+        onOpenCustomer={(c) => void navigate({ to: "/o/$slug/customers/$customerId", params: { slug, customerId: c.id } })}
+      />
+      {saved && <p role="status">Saved.</p>}
     </>
   );
 }
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  orgRoute.addChildren([orgHomeRoute, customersRoute, newCustomerRoute, customerRoute]),
+  orgRoute.addChildren([
+    orgHomeRoute,
+    customersRoute,
+    newCustomerRoute,
+    customerRoute,
+    customerProjectRoute,
+    projectsRoute,
+    newProjectRoute,
+    projectRoute,
+  ]),
 ]);
 
 export const router = createRouter({ routeTree, defaultPreloadStaleTime: 0 });

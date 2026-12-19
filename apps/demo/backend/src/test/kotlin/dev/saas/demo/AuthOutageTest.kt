@@ -19,8 +19,8 @@ class AuthOutageTest(
     @Test
     fun `tenant routes, permissions and the gateway answer 503`() {
         val cookie = "__Secure-better-auth.session_token=some.value"
-        assertEquals(503, app.get("/api/organizations/org1/ping", cookie).statusCode())
-        assertEquals(503, app.get("/api/organizations/org1/permissions", cookie).statusCode())
+        assertEquals(503, app.get("/api/organizations/ORG1/ping", cookie).statusCode())
+        assertEquals(503, app.get("/api/organizations/ORG1/permissions", cookie).statusCode())
         assertEquals(503, app.post("/api/auth/sign-in/email", """{"email":"a@b.c","password":"x"}""").statusCode())
     }
 

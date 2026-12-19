@@ -14,7 +14,7 @@ import org.springframework.web.servlet.HandlerInterceptor
 import org.springframework.web.servlet.HandlerMapping
 
 /**
- * Authorizes every request under `/api/organizations/{orgId}/...` with one call to
+ * Authorizes every request under `/api/organizations/{org}/...` (`org`: the organization's code) with one call to
  * `/internal/authorize`, for the organization in the URL and the permission the handler declares.
  * No session -> 401, not a member or missing permission -> 403, auth service trouble -> 503.
  */
@@ -30,8 +30,8 @@ class TenantAuthorizationInterceptor(
         }
         @Suppress("UNCHECKED_CAST")
         val variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE) as? Map<String, String>
-        val orgId = variables?.get("orgId")
-        if (orgId == null || !ORG_ID.matches(orgId)) {
+        val org = variables?.get("org")
+        if (org == null || !ORGANIZATION_CODE.matches(org)) {
             ApiErrors.write(response, 404, "not_found")
             return false
         }
@@ -40,9 +40,9 @@ class TenantAuthorizationInterceptor(
             ApiErrors.write(response, 401, "no_session")
             return false
         }
-        return when (val result = authService.authorize(cookie, orgId, Permission(required.resource, required.action))) {
+        return when (val result = authService.authorize(cookie, org, Permission(required.resource, required.action))) {
             is AuthorizationResult.Allowed -> {
-                request.setAttribute(PRINCIPAL, TenantPrincipal(result.userId, orgId))
+                request.setAttribute(PRINCIPAL, TenantPrincipal(result.userId, result.organizationId, result.organizationCode))
                 true
             }
             AuthorizationResult.NoSession -> false.also { ApiErrors.write(response, 401, "no_session") }
@@ -53,8 +53,8 @@ class TenantAuthorizationInterceptor(
     }
 
     companion object {
-        /** Better Auth organization IDs (and any ID we would accept in a route). */
-        val ORG_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
+        /** Organization codes, as in API paths: a letter A-Z first, then three letters or digits. */
+        val ORGANIZATION_CODE = Regex("^[A-Z][A-Z0-9]{3}$")
         const val PRINCIPAL = "dev.saas.platform.security.TenantPrincipal"
     }
 }

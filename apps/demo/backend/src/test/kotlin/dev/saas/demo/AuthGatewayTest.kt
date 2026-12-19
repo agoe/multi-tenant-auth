@@ -30,11 +30,11 @@ class AuthGatewayTest(
         assertTrue(session.contains("Domain=", ignoreCase = true), "parent-domain cookie: $session")
         val cookie = TestAuth.cookieOf(signIn)
 
-        assertEquals(200, app.get("/api/organizations/$orgId/ping", cookie).statusCode())
+        assertEquals(200, app.get("/api/organizations/${TestAuth.organizationCode(orgId)}/ping", cookie).statusCode())
         assertEquals(200, app.get("/api/auth/get-session", cookie).statusCode())
 
         assertEquals(200, app.post("/api/auth/sign-out", "{}", cookie).statusCode())
-        assertEquals(401, app.get("/api/organizations/$orgId/ping", cookie).statusCode(), "revoked on the next request")
+        assertEquals(401, app.get("/api/organizations/${TestAuth.organizationCode(orgId)}/ping", cookie).statusCode(), "revoked on the next request")
     }
 
     @Test

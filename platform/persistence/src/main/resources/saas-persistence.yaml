@@ -44,6 +44,8 @@ spring:
     init:
       mode: always
       schema-locations: optional:classpath:db/schema-extras.sql
+      # Statements end with a line "@@" instead of ";", so DO $$ ... $$ blocks stay whole.
+      separator: "@@"
       continue-on-error: false
   jpa:
     defer-datasource-initialization: true

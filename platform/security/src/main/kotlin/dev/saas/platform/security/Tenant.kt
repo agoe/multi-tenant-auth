@@ -6,7 +6,7 @@ data class Permission(val resource: String, val action: String) {
 }
 
 /**
- * Declares the permission a tenant endpoint under `/api/organizations/{orgId}/...` requires. Every
+ * Declares the permission a tenant endpoint under `/api/organizations/{org}/...` requires. Every
  * handler under that path must carry it; one without it is refused (fail closed).
  */
 @Target(AnnotationTarget.FUNCTION)
@@ -15,6 +15,8 @@ annotation class RequiresPermission(val resource: String, val action: String)
 
 /**
  * The authorized caller of a tenant request. [organizationId] is the organization from the route
- * that was authorized, never from the body or the session's active organization.
+ * that was authorized, never from the body or the session's active organization. [org] is that
+ * organization's immutable 4-character code (as in the route, confirmed by the auth service): the tenant key of the
+ * business tables (column `org`).
  */
-data class TenantPrincipal(val userId: String, val organizationId: String)
+data class TenantPrincipal(val userId: String, val organizationId: String, val org: String)

@@ -20,6 +20,7 @@ export interface CachedSession {
 export interface MembershipRow {
   organizationId: string;
   slug: string;
+  code: string;
   name: string;
   role: string;
 }
@@ -27,6 +28,7 @@ export interface MembershipRow {
 export interface OrganizationRow {
   id: string;
   slug: string;
+  code: string;
   name: string;
 }
 
@@ -171,6 +173,8 @@ export class AuthCache {
   });
   /** Key: organization ID; false = does not exist. */
   readonly organizations = new Store<string, OrganizationRow | false>();
+  /** Key: organization code; value: organization ID, false = no such code. Cleared on any organization change. */
+  readonly codes = new Store<string, string | false>();
   /** Every organization, for superusers; one entry. */
   readonly allOrganizations = new Store<"all", OrganizationRow[]>();
   /** Key: organization ID. */
@@ -241,6 +245,8 @@ export class AuthCache {
         break;
       case "organization":
         this.organizations.delete(change.org);
+        // Codes never change, but an organization can be created or deleted under one.
+        this.codes.clear();
         this.allOrganizations.clear();
         for (const userId of this.membersByOrg.take(change.org)) this.memberships.delete(userId);
         // A membership load running now may list this organization under its old slug or name.
@@ -264,6 +270,7 @@ export class AuthCache {
     this.sessions.clear();
     this.memberships.clear();
     this.organizations.clear();
+    this.codes.clear();
     this.allOrganizations.clear();
     this.roles.clear();
     this.invitations.clear();

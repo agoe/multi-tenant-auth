@@ -37,7 +37,7 @@ test("a load that raced a change to its key is not stored", async () => {
   const load = deferred<MembershipRow[]>();
   const pending = cache.through(cache.memberships, "u1", () => load.promise);
   cache.apply({ t: "member", user: "u1", org: "o1" });
-  load.resolve([{ organizationId: "o1", slug: "one", name: "One", role: "owner" }]);
+  load.resolve([{ organizationId: "o1", slug: "one", code: "ONEX", name: "One", role: "owner" }]);
   await pending;
   assert.equal(cache.memberships.size, 0);
 });
@@ -65,8 +65,8 @@ test("a session load that raced any session change is not stored, even for a coo
 
 test("an organization change evicts the memberships that list it", async () => {
   const cache = enabledCache();
-  await cache.through(cache.memberships, "u1", async () => [{ organizationId: "o1", slug: "one", name: "One", role: "owner" }]);
-  await cache.through(cache.memberships, "u2", async () => [{ organizationId: "o2", slug: "two", name: "Two", role: "owner" }]);
+  await cache.through(cache.memberships, "u1", async () => [{ organizationId: "o1", slug: "one", code: "ONEX", name: "One", role: "owner" }]);
+  await cache.through(cache.memberships, "u2", async () => [{ organizationId: "o2", slug: "two", code: "TWOX", name: "Two", role: "owner" }]);
   cache.apply({ t: "organization", org: "o1" });
   assert.deepEqual(cache.memberships.keys(), ["u2"]);
 });
@@ -83,7 +83,7 @@ test("a full store drops the least recently used entry", async () => {
 
 test("large values count by rows against the store's budget", async () => {
   const cache = enabledCache();
-  const many = Array.from({ length: 60_000 }, (_, i) => ({ id: `o${i}`, slug: `o${i}`, name: `O${i}` }));
+  const many = Array.from({ length: 60_000 }, (_, i) => ({ id: `o${i}`, slug: `o${i}`, code: "AAAA", name: `O${i}` }));
   await cache.through(cache.allOrganizations, "all", async () => many);
   assert.equal(cache.allOrganizations.size, 1);
   await cache.through(cache.roles, "o1", async () => []);

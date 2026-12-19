@@ -53,8 +53,8 @@ For each milestone record: commit, test commands and results, manual acceptance,
 
 **Delivered**
 - Auth service: email/password with required verification and password reset, mail through the dev mail sink (Mailpit HTTP send API, `MAIL_SINK_URL`; a failing sink fails the request). Session cookie for the parent domain (`crossSubDomainCookies`, `AUTH_COOKIE_DOMAIN`), `revokeSessionsOnPasswordReset`. `POST /internal/authorize` and `POST /internal/permissions` (service token; cookie only; organization from the request; unknown resource/action → 400; non-member → `not_member`, never 401). `src/seed.ts` + `scripts/dev-seed.sh`: verified `owner@example.test` owning `test-org`.
-- `platform/security`: auth gateway (`/api/auth/**`, per-app allowlist `saas.auth-gateway.routes`, bounded body 64 KiB, 2 s connect / 10 s request timeouts, no redirects, all Set-Cookie passed back, inbound `X-Forwarded-*`/`Forwarded`/`X-Real-IP` dropped and `X-Real-IP` set from the resolved client address); `AuthServiceClient`; `TenantAuthorizationInterceptor` with `@RequiresPermission` and `TenantPrincipal` (route organization; handler without a declared permission → 403); `GET /api/organizations/{orgId}/permissions`; `GET /api/csrf` (issues the XSRF-TOKEN cookie; the SPA echoes the cookie value).
-- Demo app: `GET /api/organizations/{orgId}/ping` (`customer:read`); allowlist sign-in, sign-out, get-session, organization list. Account app: allowlist adds sign-up, verify-email, send-verification-email, request-password-reset, reset-password (GET callback and POST), organization create.
+- `platform/security`: auth gateway (`/api/auth/**`, per-app allowlist `saas.auth-gateway.routes`, bounded body 64 KiB, 2 s connect / 10 s request timeouts, no redirects, all Set-Cookie passed back, inbound `X-Forwarded-*`/`Forwarded`/`X-Real-IP` dropped and `X-Real-IP` set from the resolved client address); `AuthServiceClient`; `TenantAuthorizationInterceptor` with `@RequiresPermission` and `TenantPrincipal` (route organization; handler without a declared permission → 403); `GET /api/organizations/{org}/permissions`; `GET /api/csrf` (issues the XSRF-TOKEN cookie; the SPA echoes the cookie value).
+- Demo app: `GET /api/organizations/{org}/ping` (`customer:read`); allowlist sign-in, sign-out, get-session, organization list. Account app: allowlist adds sign-up, verify-email, send-verification-email, request-password-reset, reset-password (GET callback and POST), organization create.
 - Frontends (unstyled): `packages/api-client` (typed same-origin client, CSRF, status policy); account app with sign-in, sign-up, verification landing, forgot/reset password, create organization; demo app with its own sign-in, links to the account app, organization list, ping, sign-out.
 
 **Tests (executed 2026-12-17 in the build container, `scripts/test.sh`)**
@@ -68,7 +68,7 @@ For each milestone record: commit, test commands and results, manual acceptance,
 
 **Decisions and deviations**
 - Mail sink via Mailpit's HTTP API instead of SMTP (no mail library). Tests use a stand-in (`auth-service/test/mail-sink.ts`).
-- Effective permissions at `GET /api/organizations/{orgId}/permissions`, excluded from the single-permission interceptor; it requires membership itself.
+- Effective permissions at `GET /api/organizations/{org}/permissions`, excluded from the single-permission interceptor; it requires membership itself.
 - Frontend router not chosen yet: the P1 shells switch on the pathname. Pick the router with P2's organization routes.
 - Spring tests create users directly at the auth service and mark them verified in the database; the email round trip is covered by the auth-service tests and the manual run.
 - Not verified: expired-session rejection (needs a short-lifetime test profile); Firefox and Safari with the `.saas.localhost` parent-domain cookie (Chromium only); Mailpit itself (stand-in only).
@@ -151,7 +151,7 @@ Two findings, not changed yet: Better Auth's `organization/list` loads each orga
 The first tenant entity, and the owner's request to see a custom role at work on real data.
 
 **Delivered**
-- Demo app: `Customer` entity (24-hex ObjectId, `organization_id`, `@Version`, check constraint on the ID, unique `(organization_id, id)` as the target of project foreign keys), `CustomerRepository` extends `Repository` with scoped finders only, service with validation and version checks, REST API under `/api/organizations/{orgId}/customers` guarded by `customer:read|create|update|delete`.
+- Demo app: `Customer` entity (24-hex ObjectId, `organization_id`, `@Version`, check constraint on the ID, unique `(organization_id, id)` as the target of project foreign keys), `CustomerRepository` extends `Repository` with scoped finders only, service with validation and version checks, REST API under `/api/organizations/{org}/customers` guarded by `customer:read|create|update|delete`.
 - Platform: `ApiException` with a handler (404, 422 `{errors}`, 409 `{currentVersion}`, 400 without parser details) and `ObjectIds.new()`.
 - Demo frontend: customers list with search, create, view and edit, delete with confirmation; offers only what the permissions hint allows; edit conflicts keep the user's edits ("Save my version anyway" or "Discard my edits and reload").
 - `scripts/test.sh` now runs every schema migration (`db-migrate.sh all`) before the Spring tests.
@@ -199,3 +199,22 @@ Also in this part:
 **Follow-up, deliberately not done now (owner decision 2026-12-18):** the account app's members and roles pages still call Better Auth directly (`organization/list-members`, `roles/catalog`): 6 to 7 SQL statements per call, not cached, because Better Auth reads session, user and member again for every endpoint. When those pages are rebuilt in the designed app, give them our own read endpoint in the auth service (for example `/internal/members` behind a Spring route), answered from the authorization cache: members of an organization with names and roles, and the role catalog, evicted by the existing `member`, `user` and `organizationRole` notifications. Writes (invite, change role, remove) stay on Better Auth's endpoints. Other option considered: Better Auth `secondaryStorage` backed by our cache.
 
 **Next:** P4 part 2b, projects.
+
+## P4 (part 2b) Projects and organization codes — implemented, awaiting owner review (2026-12-18)
+
+**Owner decisions (2026-12-18):** business tables name the tenant column `org` and store the organization's **4-character code** (e.g. `ACME`; a letter first, then letters or digits) instead of its ID; codes are unique and never change; dev data may be thrown away. A customer with projects cannot be deleted (no cascade).
+
+**Delivered**
+- Organization codes: `db/auth-org-code.sql` (applied by `db-migrate.sh auth`) adds the rules to Better Auth's `organization.code`: filled in for existing organizations, `^[A-Z][A-Z0-9]{3}$` (a letter, then letters or digits), unique, a trigger suggests one from the name when an insert has none and refuses any change. `/platform/organization/create` takes an optional code. Codes show in the organization picker and switcher, and in `/api/me`.
+- The auth service returns `organizationCode` with every allowed authorization; Spring checks it and exposes it as `TenantPrincipal.org`.
+- Business API paths use the code: `/api/organizations/ACME/...`. Spring sends `organizationCode` to `/internal/authorize` and `/internal/permissions`; the auth service resolves codes through a cache cleared on any organization change. Unknown code 403, malformed 404 (IDs are no longer accepted there).
+- Slugs start with a letter: at creation, on rename through Better Auth (`beforeUpdateOrganization`) and by a database check (`NOT VALID`, so an old slug starting with a digit stays readable).
+- Customers and projects use `org` (the code) as tenant key; projects reference customers with the composite foreign key `(org, customer_id) → customer (org, id)`; trigram index on project names.
+- Projects API `/api/organizations/{org}/projects` (`project:*`): list (by customer, name search), get, create, update (customer fixed), delete, optimistic locking. Deleting a customer with projects: 409 `has_projects`.
+- Demo UI: Projects page with search, projects on each customer page, new project from a customer or with a customer choice, nested deep links `/o/{slug}/customers/{id}/projects/{projectId}` falling back level by level with a notice.
+
+**SQL per request (dev log):** customer, customer list, project, project list: 1 auth call (0 SQL in the auth service when warm) and 1 SQL each; the projects of one customer 2 SQL (the customer is checked first). A customer page with its projects: `/api/me`, the customer and its projects, 3 SQL in total.
+
+**Tests (this container):** auth service 92/92; Spring 68/68 (new `ProjectApiTest`: CRUD, 422, 409, cross-tenant read/write/list/reference, database refusal of a foreign customer, delete guard, custom role with project rights only); Playwright 14/14 (new projects flow with deep-link fallbacks; walkthrough includes the projects pages for every role).
+
+**After pulling:** throw away the demo data and migrate: `psql -d saas_dev -c "DROP TABLE IF EXISTS demo.project, demo.customer CASCADE"`, then `scripts/db-migrate.sh` (adds the codes and creates the new tables).

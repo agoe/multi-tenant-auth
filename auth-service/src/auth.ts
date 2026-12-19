@@ -6,6 +6,8 @@ import { logSql } from "./devlog.ts";
 import { createMailer, type Mailer } from "./mailer.ts";
 import { ac, MAX_ROLES_PER_ORGANIZATION, orgRoles } from "./access.ts";
 import { invitationMail, platform } from "./platform.ts";
+import { SLUG } from "./org-rules.ts";
+import { APIError } from "better-auth/api";
 import { rolePolicy } from "./roles.ts";
 
 export { ac, BUILT_IN_ORG_ROLES, statements } from "./access.ts";
@@ -99,6 +101,9 @@ export function createAuth(env: Env, pool: Pool = createPool(env), mailer: Maile
     plugins: [
       organization({
         ac,
+        // A unique, immutable 4-character code per organization (db/auth-org-code.sql enforces it and
+        // suggests one from the name when an insert has none). Set only by the platform endpoint.
+        schema: { organization: { additionalFields: { code: { type: "string", required: false, input: false } } } },
         roles: orgRoles,
         dynamicAccessControl: { enabled: true, maximumRolesPerOrganization: MAX_ROLES_PER_ORGANIZATION },
         teams: { enabled: false },
@@ -108,6 +113,15 @@ export function createAuth(env: Env, pool: Pool = createPool(env), mailer: Maile
         invitationExpiresIn: INVITATION_EXPIRES_IN_SECONDS,
         cancelPendingInvitationsOnReInvite: true,
         requireEmailVerificationOnInvitation: true,
+        // Owners may rename an organization through Better Auth; its slug keeps our format.
+        organizationHooks: {
+          beforeUpdateOrganization: async ({ organization: data }) => {
+            const slug = (data as { slug?: unknown }).slug;
+            if (slug !== undefined && (typeof slug !== "string" || !SLUG.test(slug))) {
+              throw APIError.from("BAD_REQUEST", { code: "INVALID_SLUG", message: "Slug: a lowercase letter first, then lowercase letters, digits and dashes" });
+            }
+          },
+        },
         sendInvitationEmail: async ({ id, email, organization, role }) => {
           await mailer(invitationMail(env, { id, email, organizationName: organization.name, role }));
         },

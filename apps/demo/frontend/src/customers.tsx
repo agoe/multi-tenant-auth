@@ -12,15 +12,19 @@ const FIELD_MESSAGES: Record<string, string> = {
   invalid: "Not a valid email address.",
 };
 
-export function describeError(e: unknown): string {
+export function describeError(e: unknown, thing = "customer"): string {
   if (!(e instanceof ApiError)) return "The request failed. Try again.";
   switch (e.status) {
     case 401:
       return "Your session has ended. Sign in again.";
     case 403:
       return "You are not allowed to do this in this organization.";
+    case 409:
+      return e.reason === "has_projects"
+        ? `This customer still has ${String(e.body.projects ?? "some")} project(s). Delete them first.`
+        : "Someone else changed this in the meantime. Reload and try again.";
     case 404:
-      return "This customer does not exist in this organization.";
+      return `This ${thing} does not exist in this organization.`;
     case 422:
       return "Please correct the marked fields.";
     case 429:
@@ -134,7 +138,7 @@ export function CustomerForm({
   onCancel: () => void;
   onReload: () => void;
 }) {
-  const api = customers(organization.id);
+  const api = customers(organization.code);
   const editable = customer ? can(permissions, "customer", "update") : can(permissions, "customer", "create");
   const deletable = customer !== undefined && can(permissions, "customer", "delete");
   const [name, setName] = useState(customer?.name ?? "");

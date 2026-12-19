@@ -135,6 +135,15 @@ object TestAuth {
         return orgId
     }
 
+    /** The organization's 4-character code, the tenant key of the business tables. */
+    fun organizationCode(organizationId: String): String =
+        auth { c ->
+            c.prepareStatement("SELECT code FROM auth.organization WHERE id = ?").use {
+                it.setString(1, organizationId)
+                it.executeQuery().use { rs -> check(rs.next()) { "no organization $organizationId" }; rs.getString(1) }
+            }
+        }
+
     /** Lets every session of the user expire now. */
     fun expireSessions(email: String) {
         auth { c ->

@@ -3,6 +3,7 @@ import { APIError, createAuthEndpoint, sessionMiddleware } from "better-auth/api
 import { setSessionCookie } from "better-auth/cookies";
 import type { Env } from "./env.ts";
 import type { Mailer } from "./mailer.ts";
+import { CODE, SLUG } from "./org-rules.ts";
 
 /**
  * Our own endpoints next to Better Auth's (verified against 1.7.30, see AUTH-SERVICE.md):
@@ -40,6 +41,7 @@ interface Invitation extends Row {
 interface Organization extends Row {
   name: string;
   slug: string;
+  code: string;
   createdAt: Date;
 }
 interface Member extends Row {
@@ -53,7 +55,6 @@ interface User extends Row {
   name: string;
 }
 
-const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const BUILT_IN_ROLES = ["owner", "admin", "member"];
@@ -185,7 +186,7 @@ export function invitationMail(env: Env, inv: { id: string; email: string; organ
   };
 }
 
-const publicOrg = (o: Organization) => ({ id: o.id, name: o.name, slug: o.slug, createdAt: o.createdAt });
+const publicOrg = (o: Organization) => ({ id: o.id, name: o.name, slug: o.slug, code: o.code, createdAt: o.createdAt });
 
 export function platform(options: { env: Env; mailer: Mailer }) {
   const SUPERUSERS = ["superadmin", "superviewer"] as const;
@@ -256,17 +257,23 @@ export function platform(options: { env: Env; mailer: Mailer }) {
           const c = ctx as unknown as Ctx;
           requirePlatformRole(c, SUPERADMIN);
           const adapter = ctx.context.adapter as unknown as Adapter;
-          const body = (ctx.body ?? {}) as { name?: unknown; slug?: unknown; ownerEmail?: unknown };
+          const body = (ctx.body ?? {}) as { name?: unknown; slug?: unknown; code?: unknown; ownerEmail?: unknown };
           const name = str(body.name, 100)?.trim();
           const slug = str(body.slug, 63);
           const ownerEmail = str(body.ownerEmail, 254)?.toLowerCase();
           if (!name) throw bad("INVALID_NAME");
-          if (!slug || !SLUG.test(slug)) throw bad("INVALID_SLUG", "Slug: lowercase letters, digits and dashes");
+          if (!slug || !SLUG.test(slug)) throw bad("INVALID_SLUG", "Slug: a lowercase letter first, then lowercase letters, digits and dashes");
           if (!ownerEmail || !EMAIL.test(ownerEmail)) throw bad("INVALID_EMAIL");
+          // Optional: without one, the database suggests a code from the name (db/auth-org-code.sql).
+          const code = body.code == null || body.code === "" ? undefined : str(body.code, 4)?.toUpperCase();
+          if (body.code != null && body.code !== "" && (!code || !CODE.test(code))) throw bad("INVALID_CODE", "Code: 4 characters, a letter A-Z first, then letters or digits");
+          if (code && (await adapter.findOne({ model: "organization", where: [{ field: "code", value: code }] }))) {
+            throw bad("CODE_TAKEN", "Code already in use");
+          }
           if (await adapter.findOne({ model: "organization", where: [{ field: "slug", value: slug }] })) {
             throw bad("SLUG_TAKEN", "Slug already in use");
           }
-          const org = await adapter.create<Organization>({ model: "organization", data: { name, slug, createdAt: new Date() } });
+          const org = await adapter.create<Organization>({ model: "organization", data: { name, slug, ...(code ? { code } : {}), createdAt: new Date() } });
           audit(c, "organization.create", org.id);
           const invitation = await invite(adapter, options, org, ownerEmail, "owner", ctx.context.session.user.id);
           return ctx.json({ organization: publicOrg(org), invitationId: invitation.id });

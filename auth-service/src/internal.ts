@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { statements } from "./auth.ts";
 import { AuthorizationContext, platformRoleOf, type PlatformRole } from "./context.ts";
+import { CODE, SLUG } from "./org-rules.ts";
 
 /**
  * Internal authorization endpoints, called only by the Spring apps with the service token
@@ -16,7 +17,6 @@ export type InternalHandler = (ctx: AuthorizationContext, req: IncomingMessage, 
 
 const vocabulary: Record<string, readonly string[]> = statements;
 const ORG_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 /** Rejects unknown resources or actions instead of treating them as "not allowed". */
 export function parsePermissions(value: unknown): Permissions | null {
@@ -39,6 +39,20 @@ function parseOrganizationId(value: unknown): string | null {
   return typeof value === "string" && ORG_ID.test(value) ? value : null;
 }
 
+/**
+ * The organization a request names: by ID, or by code (the Spring apps' API paths use the code).
+ * "bad" for a malformed or ambiguous request; null for a well-formed code that names nothing.
+ */
+async function organizationOf(ctx: AuthorizationContext, input: { organizationId?: unknown; organizationCode?: unknown }) {
+  const byId = input.organizationId != null;
+  const byCode = input.organizationCode != null;
+  if (byId === byCode) return "bad" as const;
+  if (byId) return parseOrganizationId(input.organizationId) ?? ("bad" as const);
+  const code = input.organizationCode;
+  if (typeof code !== "string" || !CODE.test(code)) return "bad" as const;
+  return ctx.organizationIdByCode(code);
+}
+
 function cookieOf(req: IncomingMessage): string | undefined {
   const value = req.headers.cookie;
   return Array.isArray(value) ? value.join("; ") : value;
@@ -49,24 +63,27 @@ function auditPlatformAccess(userId: string, role: PlatformRole, organizationId:
 }
 
 export const authorize: InternalHandler = async (ctx, req, body) => {
-  const input = (body ?? {}) as { organizationId?: unknown; permissions?: unknown };
-  const organizationId = parseOrganizationId(input.organizationId);
+  const input = (body ?? {}) as { organizationId?: unknown; organizationCode?: unknown; permissions?: unknown };
   const permissions = parsePermissions(input.permissions);
-  if (!organizationId || !permissions) return { status: 400, body: { reason: "bad_request" } };
+  const organizationId = await organizationOf(ctx, input);
+  if (organizationId === "bad" || !permissions) return { status: 400, body: { reason: "bad_request" } };
 
   const session = await ctx.session(cookieOf(req));
   if (!session) return { status: 401, body: { reason: "no_session" } };
+  // An unknown code looks like an organization the user is not a member of.
+  if (!organizationId) return { status: 200, body: { allowed: false, reason: "not_member" } };
 
   const userId = session.user.id;
   const sessionExpiresAt = session.session.expiresAt;
   const role = platformRoleOf(session.user);
   if (role !== "user") {
     // Superusers are not members; the organization must exist, and the platform role decides.
-    if (!(await ctx.organization(organizationId))) return { status: 200, body: { allowed: false, reason: "not_member", userId } };
+    const org = await ctx.organization(organizationId);
+    if (!org) return { status: 200, body: { allowed: false, reason: "not_member", userId } };
     const allowed = AuthorizationContext.platformGrants(role, permissions);
     auditPlatformAccess(userId, role, organizationId, permissions, allowed);
     return allowed
-      ? { status: 200, body: { allowed: true, userId, organizationId, platformRole: role, sessionExpiresAt } }
+      ? { status: 200, body: { allowed: true, userId, organizationId, organizationCode: org.code, platformRole: role, sessionExpiresAt } }
       : { status: 200, body: { allowed: false, reason: "missing_permission", userId } };
   }
   const memberRole = await ctx.memberRole(userId, organizationId);
@@ -74,16 +91,19 @@ export const authorize: InternalHandler = async (ctx, req, body) => {
   if (!AuthorizationContext.allows(await ctx.roles(organizationId), memberRole, permissions)) {
     return { status: 200, body: { allowed: false, reason: "missing_permission", userId } };
   }
-  return { status: 200, body: { allowed: true, userId, organizationId, sessionExpiresAt } };
+  // The organization's code is the tenant key of the business tables (MULTI-TENANCY.md).
+  const org = await ctx.organization(organizationId);
+  if (!org) return { status: 200, body: { allowed: false, reason: "not_member", userId } };
+  return { status: 200, body: { allowed: true, userId, organizationId, organizationCode: org.code, sessionExpiresAt } };
 };
 
 /** Effective permissions for the UI. A hint only; every request is still authorized on its own. */
 export const permissions: InternalHandler = async (ctx, req, body) => {
-  const organizationId = parseOrganizationId((body as { organizationId?: unknown } | null)?.organizationId);
-  if (!organizationId) return { status: 400, body: { reason: "bad_request" } };
+  const organizationId = await organizationOf(ctx, (body ?? {}) as { organizationId?: unknown; organizationCode?: unknown });
+  if (organizationId === "bad") return { status: 400, body: { reason: "bad_request" } };
   const session = await ctx.session(cookieOf(req));
   if (!session) return { status: 401, body: { reason: "no_session" } };
-  const scoped = await organizationScope(ctx, session.user, organizationId);
+  const scoped = organizationId ? await organizationScope(ctx, session.user, organizationId) : null;
   if (!scoped) return { status: 200, body: { allowed: false, reason: "not_member", userId: session.user.id } };
   return { status: 200, body: { userId: session.user.id, organizationId, ...scoped } };
 };
@@ -124,8 +144,8 @@ export const context: InternalHandler = async (ctx, req, body) => {
   const platformRole = platformRoleOf(session.user);
   const organizations =
     platformRole === "user"
-      ? (await ctx.memberships(session.user.id)).map((m) => ({ id: m.organizationId, slug: m.slug, name: m.name, role: m.role }))
-      : (await ctx.allOrganizations()).map((o) => ({ id: o.id, slug: o.slug, name: o.name }));
+      ? (await ctx.memberships(session.user.id)).map((m) => ({ id: m.organizationId, slug: m.slug, code: m.code, name: m.name, role: m.role }))
+      : (await ctx.allOrganizations()).map((o) => ({ id: o.id, slug: o.slug, code: o.code, name: o.name }));
   let organization: unknown = undefined;
   if (organizationId || slug) {
     // A slug resolves only among the organizations this user can open: unknown and foreign look alike.
@@ -133,7 +153,7 @@ export const context: InternalHandler = async (ctx, req, body) => {
     const scoped = target ? await organizationScope(ctx, session.user, target) : null;
     const known = organizations.find((o) => o.id === target);
     organization = scoped
-      ? { id: target, slug: known?.slug, name: known?.name, ...scoped }
+      ? { id: target, slug: known?.slug, code: known?.code, name: known?.name, ...scoped }
       : { ...(organizationId ? { id: organizationId } : { slug }), reason: "not_member" };
   }
   return {

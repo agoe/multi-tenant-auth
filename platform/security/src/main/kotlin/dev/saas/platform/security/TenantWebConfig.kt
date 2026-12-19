@@ -24,6 +24,6 @@ class TenantWebConfig(
 
     companion object {
         /** Effective permissions; membership is checked by the endpoint itself. */
-        const val PERMISSIONS_PATH = "/api/organizations/{orgId}/permissions"
+        const val PERMISSIONS_PATH = "/api/organizations/{org}/permissions"
     }
 }

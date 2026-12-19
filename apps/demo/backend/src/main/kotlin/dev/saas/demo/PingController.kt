@@ -8,8 +8,8 @@ import org.springframework.web.bind.annotation.RestController
 /** P1 walking skeleton: one protected tenant endpoint. */
 @RestController
 class PingController {
-    @GetMapping("/api/organizations/{orgId}/ping")
+    @GetMapping("/api/organizations/{org}/ping")
     @RequiresPermission(resource = "customer", action = "read")
     fun ping(principal: TenantPrincipal) =
-        mapOf("pong" to true, "organizationId" to principal.organizationId, "userId" to principal.userId)
+        mapOf("pong" to true, "organizationId" to principal.organizationId, "org" to principal.org, "userId" to principal.userId)
 }
