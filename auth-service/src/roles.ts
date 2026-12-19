@@ -143,6 +143,62 @@ const organizationIdOf = (body: Record<string, unknown> | undefined, active: unk
 
 const isOwner = (m: MemberRow) => roleList(m.role).includes("owner");
 
+/** Union of the permissions of a role list, from the organization's custom role rows. */
+function heldPermission(custom: Pick<RoleRow, "role" | "permission">[], names: string[]): Permission {
+  const union: Record<string, Set<string>> = {};
+  for (const name of names) {
+    const fixed = builtInPermission(name);
+    const row = fixed ? null : custom.find((r) => r.role === name);
+    const perm: Permission = fixed ?? (row ? (JSON.parse(row.permission) as Permission) : {});
+    for (const [resource, actions] of Object.entries(perm)) for (const a of actions) (union[resource] ??= new Set()).add(a);
+  }
+  return Object.fromEntries(Object.entries(union).map(([k, v]) => [k, [...v]]));
+}
+
+export interface RoleCatalog {
+  resources: Permission;
+  roles: { name: string; builtIn: boolean; permission: Permission; members: number }[];
+  canManageRoles: boolean;
+  assignable: string[];
+  maxRoles: number;
+}
+
+/**
+ * The roles of one organization and what the caller may do with them: the vocabulary, every role
+ * with its permissions and member count, whether the caller manages roles, and the roles the
+ * caller may assign or invite with (owners: all; other managers: roles within their own
+ * permissions, never owner; superadmins: all; superviewers and plain members: none). Shared by
+ * /roles/catalog and the cached /internal/organization-admin.
+ */
+export function roleCatalog(
+  custom: Pick<RoleRow, "role" | "permission">[],
+  memberRoles: string[],
+  caller: { platformRole: string; memberRole: string | null },
+): RoleCatalog {
+  const count = (role: string) => memberRoles.filter((m) => roleList(m).includes(role)).length;
+  const all = [
+    // Teams are disabled, so the built-in roles' team actions are not shown.
+    ...BUILT_IN_ORG_ROLES.map((name) => ({ name, builtIn: true, permission: offered(builtInPermission(name)!) })),
+    ...custom
+      .map((r) => ({ name: r.role, builtIn: false, permission: JSON.parse(r.permission) as Permission }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  ].map((r) => ({ ...r, members: count(r.name) }));
+
+  let canManageRoles = caller.platformRole === "superadmin";
+  let assignable: string[] = caller.platformRole === "superadmin" ? all.map((r) => r.name) : [];
+  if (caller.memberRole !== null && caller.platformRole !== "superadmin" && caller.platformRole !== "superviewer") {
+    const names = roleList(caller.memberRole);
+    const held = heldPermission(custom, names);
+    canManageRoles = ["create", "update", "delete"].every((a) => held.ac?.includes(a));
+    if (names.includes("owner")) assignable = all.map((r) => r.name);
+    else if (held.member?.includes("update") || held.invitation?.includes("create")) {
+      assignable = all.filter((r) => r.name !== "owner" && missing(r.permission, held).length === 0).map((r) => r.name);
+    }
+  }
+  const resources = Object.fromEntries(ROLE_RESOURCES.map((r) => [r, [...(statements as Record<string, readonly string[]>)[r]!]]));
+  return { resources, roles: all, canManageRoles, assignable, maxRoles: MAX_ROLES_PER_ORGANIZATION };
+}
+
 export function rolePolicy() {
   return {
     id: "role-policy",
@@ -214,27 +270,7 @@ export function rolePolicy() {
 
         const custom = await customRoles(adapter, organizationId);
         const members = await adapter.findMany<MemberRow>({ model: "member", where: [{ field: "organizationId", value: organizationId }] });
-        const count = (role: string) => members.filter((m) => roleList(m.role).includes(role)).length;
-        const all = [
-          // Teams are disabled, so the built-in roles' team actions are not shown.
-          ...BUILT_IN_ORG_ROLES.map((name) => ({ name, builtIn: true, permission: offered(builtInPermission(name)!) })),
-          ...custom
-            .map((r) => ({ name: r.role, builtIn: false, permission: JSON.parse(r.permission) as Permission }))
-            .sort((a, b) => a.name.localeCompare(b.name)),
-        ].map((r) => ({ ...r, members: count(r.name) }));
-
-        let canManageRoles = platformRole === "superadmin";
-        let assignable: string[] = platformRole === "superadmin" ? all.map((r) => r.name) : [];
-        if (caller) {
-          const held = await permissionOf(adapter, organizationId, roleList(caller.role), custom);
-          canManageRoles = ["create", "update", "delete"].every((a) => held.ac?.includes(a));
-          if (isOwner(caller)) assignable = all.map((r) => r.name);
-          else if (held.member?.includes("update") || held.invitation?.includes("create")) {
-            assignable = all.filter((r) => r.name !== "owner" && missing(r.permission, held).length === 0).map((r) => r.name);
-          }
-        }
-        const resources = Object.fromEntries(ROLE_RESOURCES.map((r) => [r, [...(statements as Record<string, readonly string[]>)[r]!]]));
-        return ctx.json({ resources, roles: all, canManageRoles, assignable, maxRoles: MAX_ROLES_PER_ORGANIZATION });
+        return ctx.json(roleCatalog(custom, members.map((m) => m.role), { platformRole, memberRole: caller?.role ?? null }));
       }),
 
       platformCreateRole: createAuthEndpoint("/platform/organization/create-role", { method: "POST", use: [sessionMiddleware] }, async (ctx) => {

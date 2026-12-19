@@ -26,9 +26,9 @@ BEGIN
   ELSIF TG_TABLE_NAME = 'organization' THEN
     PERFORM pg_notify('auth_cache', json_build_object('t', 'organization', 'org', r.id)::text);
   ELSIF TG_TABLE_NAME = 'invitation' THEN
-    PERFORM pg_notify('auth_cache', json_build_object('t', 'invitation', 'email', lower(r.email))::text);
-    IF TG_OP = 'UPDATE' AND lower(OLD.email) IS DISTINCT FROM lower(NEW.email) THEN
-      PERFORM pg_notify('auth_cache', json_build_object('t', 'invitation', 'email', lower(OLD.email))::text);
+    PERFORM pg_notify('auth_cache', json_build_object('t', 'invitation', 'email', lower(r.email), 'org', r."organizationId")::text);
+    IF TG_OP = 'UPDATE' AND (lower(OLD.email) IS DISTINCT FROM lower(NEW.email) OR OLD."organizationId" IS DISTINCT FROM NEW."organizationId") THEN
+      PERFORM pg_notify('auth_cache', json_build_object('t', 'invitation', 'email', lower(OLD.email), 'org', OLD."organizationId")::text);
     END IF;
   ELSIF TG_TABLE_NAME = 'organizationRole' THEN
     PERFORM pg_notify('auth_cache', json_build_object('t', 'organizationRole', 'org', r."organizationId")::text);

@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { statements } from "./auth.ts";
 import { AuthorizationContext, platformRoleOf, type PlatformRole } from "./context.ts";
 import { CODE, SLUG } from "./org-rules.ts";
+import { roleCatalog } from "./roles.ts";
 
 /**
  * Internal authorization endpoints, called only by the Spring apps with the service token
@@ -174,6 +175,59 @@ export const context: InternalHandler = async (ctx, req, body) => {
             })),
           }
         : {}),
+    },
+  };
+};
+
+/**
+ * The account app's members and roles pages in one read (Spring's GET /api/account/organizations/{org}):
+ * the organization, its members with email and name, its pending invitations (only for those who
+ * may invite: superusers and members with invitation:create; null otherwise), the role catalog,
+ * and what the caller may do. Served from the cache; changes still go through Better Auth's
+ * endpoints and the /platform endpoints, which check their own permissions.
+ */
+export const organizationAdmin: InternalHandler = async (ctx, req, body) => {
+  const input = (body ?? {}) as { organizationCode?: unknown };
+  const code = input.organizationCode;
+  if (typeof code !== "string" || !CODE.test(code)) return { status: 400, body: { reason: "bad_request" } };
+  const session = await ctx.session(cookieOf(req));
+  if (!session) return { status: 401, body: { reason: "no_session" } };
+  const organizationId = await ctx.organizationIdByCode(code);
+  const org = organizationId ? await ctx.organization(organizationId) : null;
+  if (!organizationId || !org) return { status: 200, body: { reason: "not_member" } };
+
+  const platformRole = platformRoleOf(session.user);
+  const memberRole = platformRole === "user" ? await ctx.memberRole(session.user.id, organizationId) : null;
+  if (platformRole === "user" && memberRole === null) return { status: 200, body: { reason: "not_member" } };
+
+  const [members, custom, roles] = await Promise.all([
+    ctx.organizationMembers(organizationId),
+    ctx.customRoles(organizationId),
+    ctx.roles(organizationId),
+  ]);
+  const can = (request: Permissions) =>
+    platformRole === "user" ? AuthorizationContext.allows(roles, memberRole!, request) : AuthorizationContext.platformGrants(platformRole, request);
+  const seesInvitations = platformRole !== "user" || can({ invitation: ["create"] });
+  const invitations = seesInvitations ? await ctx.organizationInvitations(organizationId) : null;
+  const catalog = roleCatalog(
+    custom,
+    members.map((m) => m.role),
+    { platformRole, memberRole },
+  );
+  return {
+    status: 200,
+    body: {
+      organization: { id: org.id, slug: org.slug, code: org.code, name: org.name },
+      userId: session.user.id,
+      platformRole,
+      role: memberRole,
+      members: members.map((m) => ({ id: m.id, userId: m.userId, role: m.role, email: m.email, name: m.name })),
+      invitations: invitations?.map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: new Date(i.expiresAt).toISOString() })) ?? null,
+      canInvite: platformRole === "superadmin" || (platformRole === "user" && can({ invitation: ["create"] })),
+      canCancelInvitations: platformRole === "superadmin" || (platformRole === "user" && can({ invitation: ["cancel"] })),
+      canUpdateMembers: platformRole === "superadmin" || (platformRole === "user" && can({ member: ["update"] })),
+      canRemoveMembers: platformRole === "superadmin" || (platformRole === "user" && can({ member: ["delete"] })),
+      catalog,
     },
   };
 };

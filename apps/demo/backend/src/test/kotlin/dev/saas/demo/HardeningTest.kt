@@ -84,6 +84,13 @@ class HardeningTest(
     }
 
     @Test
+    fun `the account app's administration read does not exist in the demo app`() {
+        val cookie = TestAuth.verifiedUser()
+        val code = TestAuth.organizationCode(TestAuth.createOrganization(cookie, "noadmin"))
+        assertEquals(404, app.get("/api/organizations/$code/administration", cookie).statusCode())
+    }
+
+    @Test
     fun `an expired session is 401`() {
         val email = TestAuth.uniqueEmail("expiry")
         val cookie = TestAuth.verifiedUser(email)

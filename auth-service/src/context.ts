@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { ac, orgRoles, statements } from "./access.ts";
 import type { Auth } from "./auth.ts";
-import type { AuthCache, CachedSession, InvitationRow, MembershipRow, OrganizationRow, RoleRow } from "./cache.ts";
+import type { AuthCache, CachedSession, InvitationRow, MembershipRow, OrganizationInvitationRow, OrganizationMemberRow, OrganizationRow, RoleRow } from "./cache.ts";
 
 /**
  * The authorization context of a request (AUTH-SERVICE.md, "Authorization cache"): the session,
@@ -130,6 +130,38 @@ export class AuthorizationContext {
     });
     const now = Date.now();
     return rows.filter((i) => new Date(i.expiresAt).getTime() > now);
+  }
+
+  /** The organization's members with email and name, by email. */
+  organizationMembers(organizationId: string): Promise<OrganizationMemberRow[]> {
+    return this.cache.through(this.cache.organizationMembers, organizationId, async () => {
+      const { rows } = await this.pool.query<OrganizationMemberRow>(
+        `SELECT m.id, m."userId", m.role, u.email, u.name
+           FROM member m JOIN "user" u ON u.id = m."userId"
+          WHERE m."organizationId" = $1 ORDER BY u.email, m.id`,
+        [organizationId],
+      );
+      return rows;
+    });
+  }
+
+  /** The organization's pending invitations that have not expired, by email. */
+  async organizationInvitations(organizationId: string): Promise<OrganizationInvitationRow[]> {
+    const rows = await this.cache.through(this.cache.organizationInvitations, organizationId, async () => {
+      const { rows } = await this.pool.query<OrganizationInvitationRow>(
+        `SELECT id, email, role, "expiresAt" FROM invitation
+          WHERE "organizationId" = $1 AND status = 'pending' ORDER BY email, id`,
+        [organizationId],
+      );
+      return rows;
+    });
+    const now = Date.now();
+    return rows.filter((i) => new Date(i.expiresAt).getTime() > now);
+  }
+
+  /** The custom role rows of an organization (role name and its permission JSON). */
+  customRoles(organizationId: string): Promise<RoleRow[]> {
+    return this.roleRows(organizationId);
   }
 
   private roleRows(organizationId: string): Promise<RoleRow[]> {

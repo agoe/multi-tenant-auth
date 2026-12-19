@@ -5,7 +5,7 @@ import type { Pool } from "pg";
 import { createAuth, createPool, type Auth } from "./auth.ts";
 import type { Env } from "./env.ts";
 import { withRequestStats } from "./devlog.ts";
-import { authorize, context, permissions, type InternalHandler, type Reply } from "./internal.ts";
+import { authorize, context, organizationAdmin, permissions, type InternalHandler, type Reply } from "./internal.ts";
 import { AuthCache, listenForChanges } from "./cache.ts";
 import { AuthorizationContext } from "./context.ts";
 import type { Mailer } from "./mailer.ts";
@@ -69,6 +69,7 @@ const internalRoutes: Record<string, InternalHandler> = {
   "/internal/authorize": authorize,
   "/internal/permissions": permissions,
   "/internal/context": context,
+  "/internal/organization-admin": organizationAdmin,
 };
 
 export interface AuthApp {
