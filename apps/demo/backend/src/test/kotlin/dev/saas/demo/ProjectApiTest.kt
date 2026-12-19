@@ -113,6 +113,38 @@ class ProjectApiTest(
     }
 
     @Test
+    fun `budget is an exact decimal string, labels come from the catalogue`() {
+        val response = app.post(
+            base(),
+            body("name" to "Budgeted", "customerId" to customerId, "budget" to "12500.5", "labels" to listOf("urgent", "audit")),
+            owner,
+        )
+        assertEquals(201, response.statusCode(), response.body())
+        val created = json(response.body())
+        assertEquals("12500.50", created.path("budget").asString())
+        assertEquals(listOf("audit", "urgent"), created.path("labels").toList().map { it.asString() })
+        val id = created.path("id").asString()
+
+        // The list shows the budget but no labels (one query per page).
+        val row = json(app.get("${base()}?customerId=$customerId", owner).body()).path("items").first { it.path("id").asString() == id }
+        assertEquals("12500.50", row.path("budget").asString())
+        assertTrue(row.path("labels").isMissingNode)
+
+        val cleared = app.put("${base()}/$id", body("name" to "Budgeted", "budget" to "", "labels" to emptyList<String>(), "version" to "0"), owner)
+        assertEquals(200, cleared.statusCode(), cleared.body())
+        assertTrue(json(cleared.body()).path("budget").isNull)
+        assertEquals(0, json(cleared.body()).path("labels").size())
+
+        for ((budget, reason) in listOf("12,50" to "invalid", "-1" to "invalid", "1.234" to "invalid", "1e5" to "invalid", "1000000000000" to "too_large")) {
+            val invalid = app.post(base(), body("name" to "Bad", "customerId" to customerId, "budget" to budget), owner)
+            assertEquals(422, invalid.statusCode(), budget)
+            assertEquals(reason, json(invalid.body()).path("errors").path("budget").asString(), budget)
+        }
+        val badLabel = app.post(base(), body("name" to "Bad", "customerId" to customerId, "labels" to listOf("audit", "secret")), owner)
+        assertEquals("invalid", json(badLabel.body()).path("errors").path("labels").asString())
+    }
+
+    @Test
     fun `a stale version is 409 and leaves the project unchanged`() {
         val id = create("Locking").path("id").asString()
         assertEquals(200, app.put("${base()}/$id", body("name" to "Locking 1", "version" to "0"), owner).statusCode())

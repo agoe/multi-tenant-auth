@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -7,7 +8,7 @@ const publicHost = process.env.PUBLIC_HOST ?? "demo.saas.localhost";
 const publicPort = Number(process.env.PUBLIC_PORT ?? "8443");
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   server: {
     host: "127.0.0.1",
     port: Number(process.env.VITE_PORT ?? "5173"),

@@ -1,0 +1,59 @@
+{
+  "_comment": "Fixed choices for the demo's grouped selects. One file for both sides: Spring validates against it (Catalogue.kt) and the frontend imports it (catalogue.ts). Values are stored; labels are shown.",
+  "industries": [
+    {
+      "group": "Industry",
+      "options": [
+        { "value": "automotive", "label": "Automotive" },
+        { "value": "chemicals", "label": "Chemicals" },
+        { "value": "construction", "label": "Construction" },
+        { "value": "energy", "label": "Energy" },
+        { "value": "machinery", "label": "Machinery" }
+      ]
+    },
+    {
+      "group": "Services",
+      "options": [
+        { "value": "consulting", "label": "Consulting" },
+        { "value": "finance", "label": "Finance and insurance" },
+        { "value": "healthcare", "label": "Healthcare" },
+        { "value": "logistics", "label": "Logistics" },
+        { "value": "software", "label": "Software" }
+      ]
+    },
+    {
+      "group": "Public sector",
+      "options": [
+        { "value": "education", "label": "Education" },
+        { "value": "government", "label": "Government" },
+        { "value": "nonprofit", "label": "Non-profit" }
+      ]
+    }
+  ],
+  "labels": [
+    {
+      "group": "Type",
+      "options": [
+        { "value": "audit", "label": "Audit" },
+        { "value": "implementation", "label": "Implementation" },
+        { "value": "maintenance", "label": "Maintenance" },
+        { "value": "training", "label": "Training" }
+      ]
+    },
+    {
+      "group": "Priority",
+      "options": [
+        { "value": "urgent", "label": "Urgent" },
+        { "value": "strategic", "label": "Strategic" }
+      ]
+    },
+    {
+      "group": "Area",
+      "options": [
+        { "value": "safety", "label": "Safety" },
+        { "value": "environment", "label": "Environment" },
+        { "value": "quality", "label": "Quality" }
+      ]
+    }
+  ]
+}

@@ -187,6 +187,9 @@ importers:
 
   apps/account/frontend:
     dependencies:
+      '@hookform/resolvers':
+        specifier: 7.0.22
+        version: 7.0.22(@standard-schema/spec@1.1.0)(react-hook-form@7.94.0(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
       '@saas/api-client':
         specifier: workspace:*
         version: link:../../../packages/api-client
@@ -202,7 +205,16 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+      react-hook-form:
+        specifier: 7.94.0
+        version: 7.94.0(@types/react@19.3.4)(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
+      '@tailwindcss/vite':
+        specifier: 4.3.5
+        version: 4.3.5(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0))
       '@types/react':
         specifier: 19.3.4
         version: 19.3.4
@@ -212,6 +224,12 @@ importers:
       '@vitejs/plugin-react':
         specifier: 6.3.1
         version: 6.3.1(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0))
+      daisyui:
+        specifier: 5.8.3
+        version: 5.8.3
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -221,6 +239,9 @@ importers:
 
   apps/demo/frontend:
     dependencies:
+      '@hookform/resolvers':
+        specifier: 7.0.22
+        version: 7.0.22(@standard-schema/spec@1.1.0)(react-hook-form@7.94.0(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
       '@saas/api-client':
         specifier: workspace:*
         version: link:../../../packages/api-client
@@ -236,7 +257,16 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+      react-hook-form:
+        specifier: 7.94.0
+        version: 7.94.0(@types/react@19.3.4)(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
+      '@tailwindcss/vite':
+        specifier: 4.3.5
+        version: 4.3.5(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0))
       '@types/react':
         specifier: 19.3.4
         version: 19.3.4
@@ -246,6 +276,12 @@ importers:
       '@vitejs/plugin-react':
         specifier: 6.3.1
         version: 6.3.1(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0))
+      daisyui:
+        specifier: 5.8.3
+        version: 5.8.3
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -298,6 +334,21 @@ importers:
 
   packages/ui:
     dependencies:
+      '@preline/dropdown':
+        specifier: 5.1.0
+        version: 5.1.0
+      '@preline/overlay':
+        specifier: 5.1.0
+        version: 5.1.0
+      '@preline/select':
+        specifier: 5.1.0
+        version: 5.1.0
+      '@preline/tabs':
+        specifier: 5.1.0
+        version: 5.1.0
+      '@preline/tooltip':
+        specifier: 5.1.0
+        version: 5.1.0
       '@saas/api-client':
         specifier: workspace:*
         version: link:../api-client
@@ -305,9 +356,18 @@ importers:
       '@types/react':
         specifier: 19.3.4
         version: 19.3.4
+      daisyui:
+        specifier: 5.8.3
+        version: 5.8.3
       react:
         specifier: 19.3.1
         version: 19.3.1
+      react-hook-form:
+        specifier: 7.94.0
+        version: 7.94.0(@types/react@19.3.4)(react@19.3.1)
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
       typescript:
         specifier: 7.0.2
         version: 7.0.2

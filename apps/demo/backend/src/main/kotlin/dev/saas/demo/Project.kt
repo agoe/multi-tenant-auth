@@ -4,19 +4,23 @@ import dev.saas.platform.persistence.ObjectIds
 import dev.saas.platform.security.ApiException
 import dev.saas.platform.security.RequiresPermission
 import dev.saas.platform.security.TenantPrincipal
+import jakarta.persistence.CollectionTable
 import jakarta.persistence.Column
+import jakarta.persistence.ElementCollection
 import jakarta.persistence.Entity
 import jakarta.persistence.EntityManager
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Index
+import jakarta.persistence.JoinColumn
 import jakarta.persistence.Table
 import jakarta.persistence.Version
 import org.hibernate.annotations.Check
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
+import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.repository.Repository
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -30,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import java.math.BigDecimal
 import java.time.Instant
 
 /**
@@ -55,8 +60,16 @@ class Project(
     @Column(nullable = false, length = NAME_MAX) var name: String,
     @Column(length = DESCRIPTION_MAX) var description: String?,
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16) var status: ProjectStatus,
+    /** Money: exact decimal, two places; a decimal string in JSON ("12500.00"), never a float. */
+    @Column(precision = 14, scale = 2) var budget: BigDecimal? = null,
     createdAt: Instant = Instant.now(),
 ) {
+    /** Values of catalogue.json "labels". Loaded only when one project is read. */
+    @ElementCollection
+    @CollectionTable(name = "project_label", joinColumns = [JoinColumn(name = "project_id")])
+    @Column(name = "label", nullable = false, length = 32)
+    var labels: MutableSet<String> = mutableSetOf()
+
     // Fixed after creation; var with a protected setter because Hibernate writes them on load
     // (JEP 500, see Customer).
     @Id
@@ -83,6 +96,9 @@ class Project(
     companion object {
         const val NAME_MAX = 200
         const val DESCRIPTION_MAX = 2000
+        const val LABELS_MAX = 10
+        /** 12 digits before the point: NUMERIC(14,2). */
+        val BUDGET_MAX = BigDecimal("999999999999.99")
     }
 }
 
@@ -91,6 +107,10 @@ enum class ProjectStatus { ACTIVE, ARCHIVED }
 /** Scoped methods only (see CustomerRepository). */
 interface ProjectRepository : Repository<Project, String> {
     fun findByIdAndOrg(id: String, org: String): Project?
+
+    /** The same row with its labels, in one query (a join). */
+    @EntityGraph(attributePaths = ["labels"])
+    fun findDetailedByIdAndOrg(id: String, org: String): Project?
 
     fun findAllByOrgOrderByNameAscIdAsc(org: String, pageable: Pageable): Page<Project>
 
@@ -115,6 +135,10 @@ class ProjectInput(
     val name: String? = null,
     val description: String? = null,
     val status: String? = null,
+    /** Decimal string with a point, e.g. "12500.50"; empty or null for none. */
+    val budget: String? = null,
+    /** Null on update: keep the labels as they are. */
+    val labels: List<String>? = null,
     val customerId: String? = null,
     val version: String? = null,
     val org: String? = null,
@@ -125,6 +149,7 @@ class ProjectService(
     private val projects: ProjectRepository,
     private val customers: CustomerRepository,
     private val entityManager: EntityManager,
+    private val catalogue: Catalogue,
 ) {
     @Transactional(readOnly = true)
     fun list(org: String, customerId: String?, query: String?, page: Int, size: Int): Page<Project> {
@@ -150,25 +175,31 @@ class ProjectService(
     }
 
     @Transactional(readOnly = true)
-    fun get(org: String, id: String): Project = find(org, id)
+    fun get(org: String, id: String): Project = findDetailed(org, id)
 
     @Transactional
     fun create(org: String, input: ProjectInput): Project {
         val valid = validate(org, input, creating = true)
-        val project = Project(ObjectIds.new(), org, valid.customerId!!, valid.name, valid.description, valid.status)
+        val project = Project(ObjectIds.new(), org, valid.customerId!!, valid.name, valid.description, valid.status, valid.budget)
+        project.labels.addAll(valid.labels.orEmpty())
         entityManager.persist(project)
         return project
     }
 
     @Transactional
     fun update(org: String, id: String, input: ProjectInput): Project {
-        val project = find(org, id)
+        val project = findDetailed(org, id)
         val valid = validate(org, input, creating = false)
         if (input.customerId != null && input.customerId != project.customerId) throw ApiException.invalid(mapOf("customerId" to "immutable"))
         checkVersion(project, input.version)
         project.name = valid.name
         project.description = valid.description
         project.status = valid.status
+        project.budget = valid.budget
+        valid.labels?.let {
+            project.labels.clear()
+            project.labels.addAll(it)
+        }
         entityManager.flush()
         return project
     }
@@ -191,11 +222,23 @@ class ProjectService(
         return projects.findByIdAndOrg(id, org) ?: throw ApiException.notFound()
     }
 
+    private fun findDetailed(org: String, id: String): Project {
+        if (!ObjectIds.isValid(id)) throw ApiException.notFound()
+        return projects.findDetailedByIdAndOrg(id, org) ?: throw ApiException.notFound()
+    }
+
     private fun checkVersion(project: Project, version: String?) {
         if (version?.toLongOrNull() != project.version) throw ApiException.staleVersion(project.version)
     }
 
-    private class Valid(val name: String, val description: String?, val status: ProjectStatus, val customerId: String?)
+    private class Valid(
+        val name: String,
+        val description: String?,
+        val status: ProjectStatus,
+        val budget: BigDecimal?,
+        val labels: Set<String>?,
+        val customerId: String?,
+    )
 
     private fun validate(org: String, input: ProjectInput, creating: Boolean): Valid {
         val errors = linkedMapOf<String, String>()
@@ -208,6 +251,20 @@ class ProjectService(
             null -> ProjectStatus.ACTIVE
             else -> ProjectStatus.entries.firstOrNull { it.name.equals(input.status, ignoreCase = true) }.also { if (it == null) errors["status"] = "invalid" }
         } ?: ProjectStatus.ACTIVE
+        val budgetText = input.budget?.trim()?.ifEmpty { null }
+        val budget = budgetText?.let { text ->
+            val value = if (BUDGET.matches(text)) BigDecimal(text) else null
+            when {
+                value == null -> null.also { errors["budget"] = "invalid" }
+                value > Project.BUDGET_MAX -> null.also { errors["budget"] = "too_large" }
+                else -> value.setScale(2)
+            }
+        }
+        val labels = input.labels?.map { it.trim() }?.toSet()
+        if (labels != null) {
+            if (labels.size > Project.LABELS_MAX) errors["labels"] = "too_many"
+            if (labels.any { it !in catalogue.labels }) errors["labels"] = "invalid"
+        }
         if (creating) {
             // A customer of this organization only. Unknown, malformed and foreign look alike.
             when {
@@ -219,7 +276,12 @@ class ProjectService(
         }
         if (input.org != null && input.org != org) errors["org"] = "mismatch"
         if (errors.isNotEmpty()) throw ApiException.invalid(errors)
-        return Valid(name, description, status, input.customerId)
+        return Valid(name, description, status, budget, labels, input.customerId)
+    }
+
+    private companion object {
+        /** Not negative, at most two decimal places, a point as separator (the UI converts German input). */
+        val BUDGET = Regex("^[0-9]{1,15}(\\.[0-9]{1,2})?$")
     }
 }
 
@@ -237,7 +299,7 @@ class ProjectController(
         @RequestParam(defaultValue = "50") size: Int,
     ): Map<String, Any> {
         val result = service.list(principal.org, customerId, q, page, size)
-        return mapOf("items" to result.content.map(::json), "total" to result.totalElements)
+        return mapOf("items" to result.content.map(::summary), "total" to result.totalElements)
     }
 
     @GetMapping("/api/organizations/{org}/projects/{id}")
@@ -260,13 +322,17 @@ class ProjectController(
     fun delete(principal: TenantPrincipal, @PathVariable id: String, @RequestParam(required = false) version: String?) =
         service.delete(principal.org, id, version)
 
-    private fun json(p: Project) =
+    private fun json(p: Project) = summary(p) + ("labels" to p.labels.sorted())
+
+    /** List rows: no labels, so a page costs one query. */
+    private fun summary(p: Project) =
         mapOf(
             "id" to p.id,
             "customerId" to p.customerId,
             "name" to p.name,
             "description" to p.description,
             "status" to p.status.name.lowercase(),
+            "budget" to p.budget?.toPlainString(),
             "version" to p.version.toString(),
             "createdAt" to p.createdAt.toString(),
         )
