@@ -264,6 +264,7 @@ Also in this part: the dev nginx kept Vite's HMR WebSocket on the default 60 s r
 
 ## Open follow-ups
 
+- **Frontend structure, when the designed app starts** (owner, 2026-12-19; about half a day): split the demo and account `router.tsx` files (727 and 834 lines) into one route file per feature, and move the save, conflict and delete logic that the customer and project sheets repeat into one shared hook.
 - **Members and roles pages** (owner decision 2026-12-18): they still call Better Auth directly (`organization/list-members`, `roles/catalog`, 6 to 7 SQL per call, uncached). P6 restyled them but kept these calls; when they are rebuilt in the final design, give them an own read endpoint served from the auth cache, like `/api/me`. Not Better Auth `secondaryStorage`.
 - **Several auth service instances** (P8): rate limits are per process today; move them to database storage, point Spring at a load balancer, and keep the listener on a direct Postgres connection. Details in the Claude Doc "Fewer auth calls and SQL per page".
 - **Tag `v0.1.0`** on the PR 5 merge commit `0cba4dc` has to be pushed by the owner (this build container cannot push tags).
