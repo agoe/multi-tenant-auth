@@ -58,8 +58,8 @@ Prefer the variant with less code to own, **only if** it passes accessibility, C
 
 ## Forms and data
 - Evaluate React Hook Form + Zod against TanStack Form in the same spike; ship one.
-- TanStack Query for server state; query keys include the organization ID; clear the cache on logout and on organization change; targeted invalidation after writes.
+- Server state today (P1 to P4): TanStack Router loaders fetch per route, and `router.invalidate()` reloads after writes and sign-in or sign-out; there is no client cache to clear. Whether P6 adds TanStack Query (keys including the organization code, cleared on logout and organization change) is part of the P5 evaluation.
 - Router: **TanStack Router** (owner decision 2026-12-17), code-based routes, typed params and search params, plain Vite SPA. Compared with React Router 8.5.5, whose typed routes need its framework mode and code generation; bundle cost was about the same (26 KB vs 30 KB gzipped).
 - Generate API types from an OpenAPI description produced by Spring if it proves cheap; otherwise hand-written types checked by contract tests.
 - Behaviour rules from the reference: 422 field errors with tab counts and a linked summary, strict dirty navigation, baseline Undo, duplicate-submit prevention, 409 with edits kept, version as a string, money as decimal strings.
-- Navigation and actions use `/internal/permissions` (via a Spring endpoint) as a hint; the server authorizes every request.
+- Navigation and actions use the effective permissions from `GET /api/me?org=<slug>` (the auth service's context endpoint) as a hint; the server authorizes every request. API paths name the organization by its code (`/api/organizations/ACME/...`), client URLs by its slug (`/o/acme/...`).

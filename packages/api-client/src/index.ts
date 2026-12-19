@@ -266,10 +266,6 @@ export function accountOrigin(): string {
 }
 
 /** Effective permissions in an organization: a UI hint, every request is authorized on its own. */
-/** `org`: the organization's code, as in every business API path. */
-export const organizationPermissions = (org: string) =>
-  apiGet<Permission>(`/api/organizations/${encodeURIComponent(org)}/permissions`);
-
 export const can = (permissions: Permission | undefined, resource: string, action: string) =>
   permissions?.[resource]?.includes(action) ?? false;
 

@@ -6,4 +6,6 @@ Use Kotlin, Spring MVC/Security/Data JPA, PostgreSQL (business schema maintained
 
 Verify every Better Auth and Spring API used against the pinned version's docs or source before relying on it, and note the source in the code review or status entry. Pin dependencies and lockfiles; review additions. No Next.js, Drizzle or migration of existing SaaS data. Do not introduce teams until the core authorization milestone passes. Do not weaken CSRF, CSP, the forwarding-header policy or tenant isolation to make tests pass.
 
+Conventions from P0 to P4: business tables are keyed by the organization's code (column `org`, from `TenantPrincipal.org`) and every repository finder is scoped by it; API paths use the code, client URLs the slug. Run `scripts/test.sh` and `scripts/e2e.sh` (Playwright walks every page as every seeded role) before handing over; UI work is not done while any page shows an alert or a console error.
+
 Record architectural decisions and deviations in PROJECT-STATUS.md. Ask before changing agreed scope. Deliver incremental patch and cumulative source archives when requested.
