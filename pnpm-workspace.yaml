@@ -3,3 +3,6 @@ packages:
   - apps/*/frontend
   - packages/*
   - e2e
+  - spikes/*
+minimumReleaseAgeExclude:
+  - react-hook-form@7.94.0

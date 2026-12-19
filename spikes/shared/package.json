@@ -1,0 +1,17 @@
+{
+  "name": "@spike/shared",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "dependencies": {
+    "react-hook-form": "7.94.0",
+    "@hookform/resolvers": "7.0.22",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "react": "19.3.1",
+    "typescript": "7.0.2"
+  }
+}
